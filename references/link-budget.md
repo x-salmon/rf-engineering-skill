@@ -68,7 +68,17 @@ textbook or exact value (`tests/test_link.py`), and the source.
 | pec | ideal reflector, Gamma = -1 | |
 
 These change with frequency, moisture and temperature. They are good enough for a model, but they aren't measurements.
-The model assumes smooth ground; rough ground (Rayleigh roughness criterion) weakens the reflected ray.
+
+### Surface roughness (`--rough`, RMS height sigma_h)
+- Ament factor rho_s = exp(-2 (2 pi sigma_h sin psi / lambda)^2) multiplies Gamma
+- With the default 0 (a smooth mirror), a tall antenna at microwave sees deep nulls every
+  lambda / (2 h) radians of elevation, so the continuous range can end at the first one even though
+  the link closes farther out. Real terrain fills these nulls at all but grazing angles. Pass a
+  realistic sigma_h (crops ~0.1-0.3 m, rough land 0.5-1 m+, calm sea ~0.1 m) whenever an output
+  carries `lobing_note`.
+- Check: sigma_h sin psi = lambda / (2 pi) gives rho_s = e^-2
+- Source: Ament, "Toward a theory of reflection by a rough surface", Proc. IRE 41 (1953); Beckmann and
+  Spizzichino, *The Scattering of Electromagnetic Waves from Rough Surfaces* (1963); Skolnik, 3rd ed., ch. 8
 
 ## Fresnel zone clearance at an obstacle
 - Line-of-sight height at the obstacle: h_los = h_tx + (h_rx - h_tx) d1 / d (all heights on one datum)
@@ -88,8 +98,10 @@ The model assumes smooth ground; rough ground (Rayleigh roughness criterion) wea
 ## Rain in the budget
 - `--rain-p` with `--rain-r001` plus `--rain-k`/`--rain-alpha` (or `--rain-lat`/`--rain-lon` with itur)
   calls the P.530 rain model (`rain` command) for A_p, the fade exceeded p % of the year
-- Rain outage at the actual link margin M inverts A_p(p) = M over 0.001-1 % (bisection on log p). It is
-  clipped to that range, so 0.001 % means "at most".
+- Rain outage at the actual link margin M inverts A_p(p) = M over 0.001-1 % (bisection on log p).
+  `rain_outage_bound` says whether it is exact, "at most" (0.001 %) or "at least" (1 %, outside the
+  P.530 scaling range).
+- With rain, max range is scanned so the rain fade is recomputed for each distance (A_p grows with d).
 - The required margin is max(fading margin, A_p). Fading and rain outages are both reported; adding them
   gives a conservative total outage.
 - Source: ITU-R P.530 sec. 2.4 (rain), P.838 (k, alpha), P.837 (R0.01)
@@ -111,11 +123,14 @@ The model assumes smooth ground; rough ground (Rayleigh roughness criterion) wea
     C1 = (((17.7006 Pd - 18.4496) Pd + 14.5339) Pd - 3.525) / K,
     C2 = (exp(27.31 Pd - 25.14) + (Pd - 0.8)(0.7 ln(1e-5 / Pfa) + (2N - 20) / 80)) / K,
     C_dB = C1 (Pd <= 0.872) or C1 + C2, SNR = 10 log10(10^(C_dB/10) X_inf / N).
-    Fitted for Pfa 1e-9..1e-3, Pd 0.1..0.99, N 1..100.
+    Fitted for Pfa 1e-9..1e-3, Pd 0.1..0.99, N 1..100, with about 0.5 dB stated accuracy. Independent checks
+  find errors up to about 0.6 dB for Swerling 2/3 at Pd 0.99 and large N.
   - `swerling1` with N = 1 uses the exact Pd = Pfa^(1 / (1 + SNR))
 - Checks at Pd 0.9 / Pfa 1e-6: the exact square-law steady target, computed in the test from the Poisson
-  series, is 13.18 dB (N = 1) and 5.27 dB (N = 10). Shnidman is within 0.1 dB and Albersheim within
-  0.35 dB. Exact Swerling 1 is 21.14 dB, and Shnidman is within 0.25 dB. Swerling 1 = 2 and 3 = 4 at N = 1.
+  series, is 13.18 dB (N = 1) and 5.27 dB (N = 10). Shnidman is within 0.1 dB of it, also at N = 50
+  (the alpha = 1/4 branch) and Pd 0.95, and Albersheim within 0.35 dB. Exact Swerling 1 is 21.14 dB, and
+  Shnidman is within 0.25 dB at that point. The fluctuating-target C2 branch (Pd > 0.872) has no
+  exact-reference test. Swerling 1 = 2 and 3 = 4 at N = 1.
   Range scales with sigma^(1/4).
 - Coherent integration (`--pulses`) divides the required SNR by N_coh. Noncoherent integration (`--noncoh`)
   goes into the detection statistics above.
@@ -131,7 +146,9 @@ The model assumes smooth ground; rough ground (Rayleigh roughness criterion) wea
   free-space range, and nulls (F = 0) are blind spots. Lobe peak elevations are
   sin e = (2n - 1) lambda / (4 h_r) and nulls are n lambda / (2 h_r).
 - The output gives the continuous range to the first null (`multipath_range_km`) and the farthest
-  lobe (`multipath_last_lobe_km`)
+  lobe (`multipath_last_lobe_km`). Coverage is scanned outward from the range where the target is
+  `--max-elev` (default 10 deg) above the radar, so nulls almost overhead, outside a surveillance
+  beam, do not end it. The test compares slant range with R0 F.
 - Check: with the target height chosen to put the first lobe peak at 2 R0, the last lobe lands at
   2.00 R0 (within 1 %)
 - Assumes the same antenna gain toward the direct and reflected rays (a broad beam) and smooth ground

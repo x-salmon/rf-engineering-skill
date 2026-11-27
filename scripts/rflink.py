@@ -24,6 +24,7 @@ SCAN_MIN_M = 1.0
 SCAN_MAX_M = 2e6
 K_MIN_DEFAULT = 2 / 3  # sub-refractive planning check (ITU-R P.530)
 RICIAN_K_MAX_DB = 30.0
+RICIAN_MARGIN_MAX_DB = 120.0
 RAIN_P_MIN, RAIN_P_MAX = 0.001, 1.0  # P.530 scaling range, percent of time
 
 Result = dict[str, Any]
@@ -81,13 +82,21 @@ def _ncx2_cdf_2dof(lam: float, x: float) -> float:
 
 
 def marcum_q1(a: float, b: float) -> float:
-    """First-order Marcum Q function Q1(a, b) = P(noncentral chi2_2(a^2) > b^2)."""
+    """First-order Marcum Q function Q1(a, b) = P(noncentral chi2_2(a^2) > b^2).
+
+    Computed as 1 - CDF, so it is accurate to about 1e-13 absolute: fine for outage work, not
+    for deep upper tails (e.g. Q1(40, 60) ~ 1e-89 comes back as ~1e-13).
+    """
     return 1.0 - _ncx2_cdf_2dof(a * a, b * b)
 
 
 def rician_outage(k_lin: float, margin_db: float) -> float:
     """P(received power < mean power / margin) for a Rician channel with K = LOS/scatter."""
+    if margin_db == -math.inf:
+        return 1.0  # no signal at all (e.g. beyond the horizon)
     f = 10 ** (margin_db / 10)
+    if f == 0:
+        return 1.0
     return _ncx2_cdf_2dof(2 * k_lin, 2 * (k_lin + 1) / f)
 
 
@@ -97,7 +106,9 @@ def rician_fade_margin(reliability: float, k_db: float) -> float:
     if k_db > RICIAN_K_MAX_DB:
         raise ValueError(f"K above {RICIAN_K_MAX_DB:.0f} dB is effectively unfaded")
     k_lin = 10 ** (k_db / 10)
-    lo, hi = -20.0, 80.0
+    lo, hi = -20.0, RICIAN_MARGIN_MAX_DB
+    if rician_outage(k_lin, hi) > 1 - reliability:
+        raise ValueError(f"reliability needs more than {hi:.0f} dB of margin")
     for _ in range(80):
         mid = (lo + hi) / 2
         if rician_outage(k_lin, mid) > 1 - reliability:
@@ -160,8 +171,15 @@ def reflection_point(d_m: float, h1_m: float, h2_m: float, k: float = 4 / 3) -> 
 
 
 def reflection(d_m: float, f_hz: float, h1_m: float, h2_m: float, ground: str = "average",
-               pol: str = "v", earth: str = "curved", k: float = 4 / 3) -> Result:
-    """Direct + ground-reflected ray. `factor` is |E / E_free_space| along the direct ray."""
+               pol: str = "v", earth: str = "curved", k: float = 4 / 3,
+               rough_m: float = 0.0) -> Result:
+    """Direct + ground-reflected ray. `factor` is |E / E_free_space| along the direct ray.
+
+    rough_m is the RMS surface height; the Ament factor exp(-2 (2 pi s sin psi / lambda)^2)
+    weakens the specular ray (0 = smooth ground).
+    """
+    if rough_m < 0:
+        raise ValueError("surface roughness must be >= 0")
     if min(d_m, h1_m, h2_m) <= 0:
         raise ValueError("distance and both heights must be > 0")
     if earth not in EARTHS:
@@ -186,20 +204,22 @@ def reflection(d_m: float, f_hz: float, h1_m: float, h2_m: float, ground: str = 
         div = (1 + 2 * d1 * d2 / (ae * d_m * math.tan(psi))) ** -0.5
         region = "interference"
     g = ground_gamma(psi, f_hz, ground, pol)
-    total = 1 + g * div * rho * cmath.exp(-2j * math.pi * delta / lam)
+    rough = math.exp(-2 * (2 * math.pi * rough_m * math.sin(psi) / lam) ** 2)
+    total = 1 + g * rough * div * rho * cmath.exp(-2j * math.pi * delta / lam)
     out = {"factor": abs(total), "region": region, "d_direct_m": d_dir,
            "grazing_angle_deg": math.degrees(psi), "gamma_mag": abs(g),
            "gamma_phase_deg": math.degrees(cmath.phase(g)), "divergence": div,
-           "path_difference_m": delta}
+           "path_difference_m": delta, "roughness_factor": rough}
     if earth == "curved":
         out.update({"reflection_point_m": d1, "h1_effective_m": h1e, "h2_effective_m": h2e})
     return out
 
 
 def two_ray_ground(d_m: float, f_hz: float, ht_m: float, hr_m: float, ground: str = "average",
-                   pol: str = "v", earth: str = "curved", k: float = 4 / 3) -> Result:
+                   pol: str = "v", earth: str = "curved", k: float = 4 / 3,
+                   rough_m: float = 0.0) -> Result:
     """Two-ray path loss: free-space loss of the direct ray minus the interference gain."""
-    r = reflection(d_m, f_hz, ht_m, hr_m, ground, pol, earth, k)
+    r = reflection(d_m, f_hz, ht_m, hr_m, ground, pol, earth, k, rough_m)
     lam = C0 / f_hz
     loss = (math.inf if r["factor"] <= 0 else
             fspl(r["d_direct_m"], f_hz)["fspl_db"] - 20 * math.log10(max(r["factor"], 1e-12)))
@@ -217,31 +237,34 @@ def two_ray_ground(d_m: float, f_hz: float, ht_m: float, hr_m: float, ground: st
 
 def path_loss(model: str, d_m: float, f_hz: float, ht_m: float | None = None,
               hr_m: float | None = None, ground: str = "average", pol: str = "v",
-              earth: str = "curved", k: float = 4 / 3) -> float:
+              earth: str = "curved", k: float = 4 / 3, rough_m: float = 0.0) -> float:
     if model == "fspl":
         return fspl(d_m, f_hz)["fspl_db"]
     if model == "tworay":
         if ht_m is None or hr_m is None:
             raise ValueError("two-ray needs both antenna heights")
-        return two_ray_ground(d_m, f_hz, ht_m, hr_m, ground, pol, earth, k)["path_loss_db"]
+        return two_ray_ground(d_m, f_hz, ht_m, hr_m, ground, pol, earth, k,
+                              rough_m)["path_loss_db"]
     raise ValueError("model must be fspl or tworay")
 
 
 def compare_models(f_hz: float, d_m: float, ht_m: float, hr_m: float, ground: str = "average",
-                   pol: str = "v", earth: str = "curved", k: float = 4 / 3) -> Result:
-    tr = two_ray_ground(d_m, f_hz, ht_m, hr_m, ground, pol, earth, k)
+                   pol: str = "v", earth: str = "curved", k: float = 4 / 3,
+                   rough_m: float = 0.0) -> Result:
+    tr = two_ray_ground(d_m, f_hz, ht_m, hr_m, ground, pol, earth, k, rough_m)
     region = ("beyond crossover (40 dB/decade)" if d_m > tr["crossover_m"]
               else "inside crossover (lobing about free space)")
     return {**tr, "two_ray_minus_fspl_db": tr["path_loss_db"] - tr["fspl_db"],
             "lobing": region}
 
 
-def scan_range(closes: Any, upper_m: float = SCAN_MAX_M) -> Result:
+def scan_range(closes: Any, upper_m: float = SCAN_MAX_M,
+               lower_m: float = SCAN_MIN_M) -> Result:
     """Scan a log grid for the continuous range (to the first failure) and the last lobe."""
-    ratio = (upper_m / SCAN_MIN_M) ** (1 / (SCAN_POINTS - 1))
+    ratio = (upper_m / lower_m) ** (1 / (SCAN_POINTS - 1))
     continuous, ok_last, failed = 0.0, None, False
     for i in range(SCAN_POINTS):
-        d = SCAN_MIN_M * ratio ** i
+        d = lower_m * ratio ** i
         if closes(d):
             ok_last = d
             if not failed:
@@ -258,7 +281,8 @@ def scan_range(closes: Any, upper_m: float = SCAN_MAX_M) -> Result:
 
 def max_range(allowed_loss_db: float, f_hz: float, model: str = "fspl",
               ht_m: float | None = None, hr_m: float | None = None, ground: str = "average",
-              pol: str = "v", earth: str = "curved", k: float = 4 / 3) -> Result:
+              pol: str = "v", earth: str = "curved", k: float = 4 / 3,
+              rough_m: float = 0.0) -> Result:
     """Distance out to which path loss stays within allowed_loss_db without a gap.
 
     FSPL is solved in closed form. Two-ray has nulls, so it is scanned on a log grid (0.36 %
@@ -268,7 +292,8 @@ def max_range(allowed_loss_db: float, f_hz: float, model: str = "fspl",
     lam = C0 / f_hz
     if model == "fspl":
         return {"max_range_m": lam / (4 * math.pi) * 10 ** (allowed_loss_db / 20)}
-    return scan_range(lambda d: path_loss(model, d, f_hz, ht_m, hr_m, ground, pol, earth, k)
+    return scan_range(lambda d: path_loss(model, d, f_hz, ht_m, hr_m, ground, pol, earth, k,
+                                          rough_m)
                       <= allowed_loss_db)
 
 
@@ -306,14 +331,26 @@ def clearance(f_hz: float, d_m: float, d1_m: float, h_tx_m: float, h_rx_m: float
 
 # ---------- rain ----------
 
-def rain_outage_pct(margin_db: float, f_hz: float, d_m: float, **rain_kw: Any) -> float:
-    """Percent of time rain fade exceeds margin_db (inverts P.530 A_p over 0.001-1 %)."""
+def rain_outage(margin_db: float, f_hz: float, d_m: float, **rain_kw: Any) -> tuple[float, str]:
+    """Percent of time rain fade exceeds margin_db, by inverting P.530 A_p over 0.001-1 %.
+
+    Returns (percent, bound): bound is "exact", "at most" (margin beats the 0.001 % fade) or
+    "at least" (margin is below the 1 % fade, outside the P.530 scaling range).
+    """
     def fade(p: float) -> float:
         return rain_link(f_hz / 1e9, d_m / 1e3, p, **rain_kw)["A_p_db"]
     if margin_db >= fade(RAIN_P_MIN):
-        return RAIN_P_MIN  # reported as an upper bound
+        return RAIN_P_MIN, "at most"
     if margin_db <= fade(RAIN_P_MAX):
-        return RAIN_P_MAX
+        return RAIN_P_MAX, "at least"
+    return _invert_rain(margin_db, fade), "exact"
+
+
+def rain_outage_pct(margin_db: float, f_hz: float, d_m: float, **rain_kw: Any) -> float:
+    return rain_outage(margin_db, f_hz, d_m, **rain_kw)[0]
+
+
+def _invert_rain(margin_db: float, fade: Any) -> float:
     lo, hi = math.log10(RAIN_P_MIN), math.log10(RAIN_P_MAX)
     for _ in range(60):
         mid = (lo + hi) / 2
@@ -334,14 +371,14 @@ def budget(f_hz: float, d_m: float, p_tx_dbm: float, g_tx: float = 0.0, g_rx: fl
            reliability: float | None = None, fade_db: float | None = None,
            k: float = 4 / 3, earth: str = "curved", k_rician_db: float | None = None,
            obstacle: tuple[float, float] | None = None, k_min: float = K_MIN_DEFAULT,
-           rain: Result | None = None) -> Result:
+           rain: Result | None = None, rough_m: float = 0.0) -> Result:
     """Full budget. obstacle = (distance from TX, top height) on the antennas' ground datum.
 
     rain = {"p": percent, "r001": mm/h, "k": .., "alpha": .., "lat": .., "lon": ..} (P.530).
     """
     e = eirp(p_tx_dbm, g_tx, l_tx)["eirp_dBm"]
     pl = pl_db if pl_db is not None else path_loss(model, d_m, f_hz, ht_m, hr_m, ground, pol,
-                                                   earth, k)
+                                                   earth, k, rough_m)
     diff = 0.0
     out: Result = {"eirp_dBm": e, "path_loss_model": "given" if pl_db is not None else model}
     if model == "tworay" and pl_db is None:
@@ -377,20 +414,33 @@ def budget(f_hz: float, d_m: float, p_tx_dbm: float, g_tx: float = 0.0, g_rx: fl
         out.update({"required_fade_margin_db": need, "fade_model": fm["model"],
                     "fading_outage_pct": 100 - fade_margin(None, margin, k_rician_db)[
                         "reliability_pct"]})
+    fade_need = need
+    rain_kw: Result = {}
     if rain is not None:
-        kw = {key: rain.get(key) for key in ("r001", "lat", "lon", "k", "alpha")}
-        a_p = rain_link(f_hz / 1e9, d_m / 1e3, rain["p"], pol=pol, **kw)["A_p_db"]
-        out.update({"rain_fade_db": a_p, "rain_p_pct": rain["p"],
-                    "rain_outage_pct": rain_outage_pct(margin, f_hz, d_m, pol=pol, **kw)})
+        rain_kw = {"pol": pol, **{key: rain.get(key) for key in ("r001", "lat", "lon", "k",
+                                                                  "alpha")}}
+        a_p = rain_link(f_hz / 1e9, d_m / 1e3, rain["p"], **rain_kw)["A_p_db"]
+        outage, bound = rain_outage(margin, f_hz, d_m, **rain_kw)
+        out.update({"rain_fade_db": a_p, "rain_p_pct": rain["p"], "rain_outage_pct": outage,
+                    "rain_outage_bound": bound})
         need = max(need, a_p)
     out["excess_margin_db"] = margin - need
     out["closes"] = out["excess_margin_db"] >= 0
     if pl_db is None and obstacle is None:
-        allowed = e - l_misc + g_rx - l_rx - sens_dbm - need
-        rng = max_range(allowed, f_hz, model, ht_m, hr_m, ground, pol, earth, k)
+        allowed = e - l_misc + g_rx - l_rx - sens_dbm - fade_need
+        if rain is None:
+            rng = max_range(allowed, f_hz, model, ht_m, hr_m, ground, pol, earth, k, rough_m)
+        else:  # rain fade grows with distance, so re-evaluate it at every scanned range
+            def closes(d: float) -> bool:
+                a = rain_link(f_hz / 1e9, d / 1e3, rain["p"], **rain_kw)["A_p_db"]
+                pl_d = path_loss(model, d, f_hz, ht_m, hr_m, ground, pol, earth, k, rough_m)
+                return pl_d + max(0.0, a - fade_need) <= allowed
+            rng = scan_range(closes)
         out["max_range_km"] = rng["max_range_m"] / 1e3
         if "last_lobe_m" in rng:
             out["last_lobe_km"] = rng["last_lobe_m"] / 1e3
+            if rough_m == 0:
+                out["lobing_note"] = "nulls assume smooth ground; real terrain fills them, so pass --rough (RMS height) for a realistic continuous range"
         if "warning" in rng:
             out["scan_warning"] = rng["warning"]
     if ht_m is not None and hr_m is not None:
@@ -400,6 +450,9 @@ def budget(f_hz: float, d_m: float, p_tx_dbm: float, g_tx: float = 0.0, g_rx: fl
             out["warning"] = "distance is beyond the radio horizon: link is not line of sight"
         elif out.get("max_range_km", 0) > hz:
             out["range_note"] = "max range is horizon-limited"
+    if out["closes"] and "max_range_km" in out and d_m / 1e3 > out["max_range_km"]:
+        out["lobe_note"] = ("this distance closes inside a lobe beyond the first null at "
+                            f"{out['max_range_km']:.2f} km; nearer ranges have gaps")
     return out
 
 
@@ -409,6 +462,8 @@ def ground_args(a: argparse.ArgumentParser) -> None:
     a.add_argument("--ground", default="average", choices=list(GROUNDS))
     a.add_argument("--pol", default="v", choices=["v", "h"])
     a.add_argument("--earth", default="curved", choices=list(EARTHS))
+    a.add_argument("--rough", type=dist, default=0.0,
+                   help="RMS terrain/sea height for the Ament roughness factor (0 = smooth)")
 
 
 def pct_to_fraction(value: float | None) -> float | None:
@@ -426,7 +481,7 @@ def _budget_cmd(x: argparse.Namespace) -> Result:
     return budget(x.f, x.d, x.ptx, x.gtx, x.grx, x.ltx, x.lrx, x.lmisc, x.model, x.ht, x.hr,
                   x.ground, x.pol, x.pl, x.sens, x.bw, x.nf, x.snr,
                   pct_to_fraction(x.reliability), x.fade, x.k, x.earth, x.kfactor,
-                  tuple(x.obstacle) if x.obstacle else None, x.kmin, _rain_spec(x))
+                  tuple(x.obstacle) if x.obstacle else None, x.kmin, _rain_spec(x), x.rough)
 
 
 def register(sp: Any) -> None:
@@ -457,7 +512,7 @@ def register(sp: Any) -> None:
     ground_args(a)
     a.add_argument("--k", type=float, default=4 / 3)
     a.set_defaults(func=lambda x: compare_models(x.f, x.d, x.ht, x.hr, x.ground, x.pol,
-                                                 x.earth, x.k))
+                                                 x.earth, x.k, x.rough))
 
     a = sp.add_parser("clearance", help="Fresnel clearance of one obstacle (common datum)")
     a.add_argument("f", type=freq)

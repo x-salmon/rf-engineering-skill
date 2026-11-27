@@ -283,6 +283,26 @@ class BudgetExtras(unittest.TestCase):
         at_a = lk.rain_outage_pct(a, 23e9, 15e3, r001=42, k=0.1284, alpha=0.9630)
         self.assertAlmostEqual(at_a, 0.01, places=6)
 
+    def test_rain_max_range_closes_exactly_at_its_own_distance(self):
+        rain = {"p": 0.01, "r001": 42, "k": 0.1284, "alpha": 0.9630}
+        r = lk.budget(23e9, 5e3, 20, 40, 40, sens_dbm=-80, rain=rain)
+        at = lk.budget(23e9, r["max_range_km"] * 1e3, 20, 40, 40, sens_dbm=-80, rain=rain)
+        self.assertAlmostEqual(at["excess_margin_db"], 0, delta=0.1)
+
+    def test_rain_outage_flags_bounds(self):
+        kw = {"r001": 42, "k": 0.1284, "alpha": 0.9630}
+        self.assertEqual(lk.rain_outage(-5, 23e9, 15e3, **kw), (1.0, "at least"))
+        self.assertEqual(lk.rain_outage(500, 23e9, 15e3, **kw)[1], "at most")
+
+    def test_rician_beyond_horizon_does_not_crash(self):
+        r = lk.budget(900e6, 60e3, 30, sens_dbm=-100, model="tworay", ht_m=30, hr_m=1.5,
+                      reliability=0.99, k_rician_db=10)
+        self.assertFalse(r["closes"])
+
+    def test_unreachable_reliability_raises(self):
+        with self.assertRaises(ValueError):
+            lk.rician_fade_margin(1 - 1e-13, -10)
+
     def test_rician_budget_needs_less_than_rayleigh(self):
         ray = lk.budget(2.4e9, 2e3, 20, sens_dbm=-90, reliability=0.99)
         ric = lk.budget(2.4e9, 2e3, 20, sens_dbm=-90, reliability=0.99, k_rician_db=10)
@@ -310,18 +330,24 @@ class Shnidman(unittest.TestCase):
 
         def pd_at(snr_db):
             lam = n * 10 ** (snr_db / 10)
-            return sum(math.exp(-lam + j * math.log(lam) - math.lgamma(j + 1))
-                       * q_upper(n + j, thr) for j in range(int(lam + 40 * math.sqrt(lam) + 60)))
+            q = q_upper(n, thr)  # Q(n + j, x), advanced by Q(m + 1, x) = Q(m, x) + e^-x x^m / m!
+            total = 0.0
+            for j in range(int(lam + 40 * math.sqrt(lam) + 60)):
+                total += math.exp(-lam + j * math.log(lam) - math.lgamma(j + 1)) * q
+                m = n + j
+                q += math.exp(-thr + m * math.log(thr) - math.lgamma(m + 1))
+            return total
 
         return bisect(lambda s: pd_at(s) < pd, -20.0, 30.0)
 
     def test_steady_target_against_exact_square_law(self):
         # exact: 13.18 dB (N=1), 5.27 dB (N=10). Shnidman tracks it closely; Albersheim was fitted
         # to a linear detector and reads up to ~0.3 dB low at larger N.
-        for n in (1, 10):
-            exact = self.exact_swerling0_snr(n)
-            self.assertAlmostEqual(dt.shnidman_snr(0.9, 1e-6, n, 0), exact, delta=0.1)
-            self.assertAlmostEqual(dt.albersheim_snr(0.9, 1e-6, n), exact, delta=0.35)
+        for n, pd in ((1, 0.9), (10, 0.9), (50, 0.9), (50, 0.95), (10, 0.95)):
+            exact = self.exact_swerling0_snr(n, pd)
+            self.assertAlmostEqual(dt.shnidman_snr(pd, 1e-6, n, 0), exact, delta=0.1)
+            if pd <= 0.9 and n <= 10:
+                self.assertAlmostEqual(dt.albersheim_snr(pd, 1e-6, n), exact, delta=0.35)
 
     def test_swerling1_single_pulse_within_quarter_db_of_exact(self):
         self.assertAlmostEqual(dt.shnidman_snr(0.9, 1e-6, 1, 1), dt.swerling1_snr(0.9, 1e-6),
@@ -358,6 +384,23 @@ class RadarMultipath(unittest.TestCase):
         a = dt.lobe_angles(3e9, 10)
         self.assertAlmostEqual(math.radians(a["first_lobe_peak_deg"]), (C0 / 3e9) / 40,
                                places=6)
+
+    def test_smooth_mirror_breaks_coverage_but_rough_ground_restores_it(self):
+        args = (1e3, 30, 3e9, [1], 1e6, 3)
+        kw = {"h_radar_m": 20, "h_target_m": 50, "multipath": True, "ground": "pec"}
+        smooth = dt.detect_radar(*args, **kw)
+        rough = dt.detect_radar(*args, **kw, rough_m=0.5)["ranges"][0]
+        self.assertLess(smooth["ranges"][0]["multipath_range_km"], 1.0)
+        self.assertIn("lobing_note", smooth)
+        self.assertGreater(rough["multipath_range_km"], 2.0)  # low-angle nulls remain (real)
+
+    def test_ament_roughness_factor(self):
+        # exp(-2 (2 pi s sin psi / lambda)^2) with s sin psi = lambda / (2 pi) -> e^-2
+        lam = C0 / 1e9
+        r = lk.reflection(1000, 1e9, 30, 30, "pec", earth="flat")
+        s = lam / (2 * math.pi * math.sin(math.radians(r["grazing_angle_deg"])))
+        rr = lk.reflection(1000, 1e9, 30, 30, "pec", earth="flat", rough_m=s)
+        self.assertAlmostEqual(rr["roughness_factor"], math.exp(-2), places=9)
 
     def test_multipath_without_heights_rejected(self):
         with self.assertRaises(ValueError):
