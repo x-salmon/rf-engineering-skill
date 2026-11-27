@@ -26,6 +26,8 @@ K_MIN_DEFAULT = 2 / 3  # sub-refractive planning check (ITU-R P.530)
 RICIAN_K_MAX_DB = 30.0
 RICIAN_MARGIN_MAX_DB = 120.0
 RAIN_P_MIN, RAIN_P_MAX = 0.001, 1.0  # P.530 scaling range, percent of time
+LOBING_NOTE = ("nulls assume smooth ground; real terrain fills them, so pass --rough "
+               "(RMS height) for a realistic continuous range")
 
 Result = dict[str, Any]
 
@@ -147,9 +149,10 @@ def ground_gamma(psi_rad: float, f_hz: float, ground: str = "average", pol: str 
     """Fresnel reflection coefficient at grazing angle psi for a lossy flat ground."""
     if ground not in GROUNDS:
         raise ValueError(f"ground must be one of {', '.join(GROUNDS)}")
-    if GROUNDS[ground] is None:
+    constants = GROUNDS[ground]
+    if constants is None:
         return complex(-1, 0)
-    er, sigma = GROUNDS[ground]
+    er, sigma = constants
     ec = complex(er, -60 * sigma * C0 / f_hz)
     s, root = math.sin(psi_rad), cmath.sqrt(ec - math.cos(psi_rad) ** 2)
     if pol == "h":
@@ -440,7 +443,7 @@ def budget(f_hz: float, d_m: float, p_tx_dbm: float, g_tx: float = 0.0, g_rx: fl
         if "last_lobe_m" in rng:
             out["last_lobe_km"] = rng["last_lobe_m"] / 1e3
             if rough_m == 0:
-                out["lobing_note"] = "nulls assume smooth ground; real terrain fills them, so pass --rough (RMS height) for a realistic continuous range"
+                out["lobing_note"] = LOBING_NOTE
         if "warning" in rng:
             out["scan_warning"] = rng["warning"]
     if ht_m is not None and hr_m is not None:

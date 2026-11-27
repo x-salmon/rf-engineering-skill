@@ -7,13 +7,13 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-import rfcalc  # noqa: E402
-import rfcomms as cm  # noqa: E402
-import rfdetect as dt  # noqa: E402
-import rflink as lk  # noqa: E402
-import rfpath as pa  # noqa: E402
-import rfprop as p  # noqa: E402
-from rfcore import C0, K_BOLTZMANN, T0  # noqa: E402
+import rfcalc
+import rfcomms as cm
+import rfdetect as dt
+import rflink as lk
+import rfpath as pa
+import rfprop as p
+from rfcore import C0, K_BOLTZMANN, T0
 
 
 class FreeSpace(unittest.TestCase):

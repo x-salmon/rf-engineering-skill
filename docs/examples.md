@@ -350,6 +350,7 @@ gamma_mag: 0.9204
 gamma_phase_deg: -179.9971
 divergence: 0.9984
 path_difference_m: 0.0295
+roughness_factor: 1
 reflection_point_m: 2855.0471
 h1_effective_m: 29.5202
 h2_effective_m: 1.4988
@@ -440,6 +441,7 @@ fading_outage_pct: 15.92u
 rain_fade_db: 27.4553
 rain_p_pct: 0.01
 rain_outage_pct: 0.0049
+rain_outage_bound: exact
 excess_margin_db: 7.5775
 closes: True
 radio_horizon_km: 48.6448
@@ -456,10 +458,12 @@ pfa: 1u
 coherent_pulses: 64
 noncoherent_pulses: 4
 ranges:
-  rcs_m2=0.01, rcs_dBsm=-20, free_space_range_km=1.0617, multipath_range_km=0.7563, multipath_last_lobe_km=1.6314, detection_range_km=0.7563, horizon_limited=False
-  rcs_m2=0.1, rcs_dBsm=-10, free_space_range_km=1.8881, multipath_range_km=1.0731, multipath_last_lobe_km=3.1874, detection_range_km=1.0731, horizon_limited=False
+  rcs_m2=0.01, rcs_dBsm=-20, free_space_range_km=1.0617, multipath_range_km=0.7573, multipath_last_lobe_km=1.6313, detection_range_km=0.7573, horizon_limited=False
+  rcs_m2=0.1, rcs_dBsm=-10, free_space_range_km=1.8881, multipath_range_km=1.074, multipath_last_lobe_km=3.1871, detection_range_km=1.074, horizon_limited=False
 radar_horizon_km: 50.4349
-multipath: curved earth, average ground, v-pol
+lobing_note: nulls assume smooth ground; real terrain fills them, so pass --rough (RMS height) for a realistic continuous range
+multipath: curved earth, average ground, v-pol, rough 0 m
+coverage_checked_below_elevation_deg: 10
 first_lobe_peak_deg: 0.0859
 first_null_above_horizon_deg: 0.1718
 warnings:
@@ -480,5 +484,6 @@ two_ray_range_km: 2.683
 radio_horizon_km: 54.2526
 detection_range_km: 2.683
 last_lobe_km: 11.7039
+lobing_note: nulls assume smooth ground; real terrain fills them, so pass --rough (RMS height) for a realistic continuous range
 note: emitter EIRP and duty cycle vary by model and mode; a hopping or bursty signal needs the sensor bandwidth and dwell to match it
 ```

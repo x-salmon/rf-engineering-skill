@@ -104,6 +104,9 @@ warnings:
   clutter, terrain masking and target aspect usually shorten these ranges for low-flying targets
 ```
 
+Two-ray, `budget` and `detect-*` model ground over a curved earth. Use `--rough` (RMS height) for real terrain:
+smooth ground puts deep nulls everywhere, and the output flags that with `lobing_note`.
+
 For a fluctuating target with ground multipath, add `--target swerling1 --noncoh 4 --multipath`. The output then
 gives the continuous range to the first null and the farthest lobe separately.
 
@@ -120,7 +123,8 @@ See **[docs/examples.md](docs/examples.md)** for 31 worked problems with real ou
 `tools/gen_examples.py`, so the outputs always match the code.
 
 ## Validation
-129 tests run in CI on Linux and Windows, with Python 3.10 and 3.13, both with and without the optional extras.
+135 tests run in CI on Linux and Windows, with Python 3.10 and 3.13, both with and without the optional extras,
+plus a ruff lint job. All modules are type-annotated and mypy-clean.
 They check against published values: kT = -174 dBm/Hz, FSPL, the Matthaei Chebyshev and Bessel tables,
 P.526 knife-edge (6 dB at grazing), P.838 coefficients, Hata, BPSK 9.6 dB at 1e-5, the Shannon limit, ISS orbit,
 patch dimensions (Balanis), LMR datasheet points, Rayleigh margins (20 dB at 99 %, 30 dB at 99.9 %), the

@@ -10,7 +10,15 @@ from typing import Any
 from rfargs import dist, freq, qty
 from rfcomms import radar
 from rfcore import C0
-from rflink import SCAN_MIN_M, ground_args, max_range, reflection, scan_range, sensitivity
+from rflink import (
+    LOBING_NOTE,
+    SCAN_MIN_M,
+    ground_args,
+    max_range,
+    reflection,
+    scan_range,
+    sensitivity,
+)
 from rfprop import radio_horizon
 
 Result = dict[str, Any]
@@ -98,11 +106,12 @@ def detect_radar(pt_w: float, g_dbi: float, f_hz: float, rcs_list: list[float], 
         raise ValueError("pulse counts must be >= 1")
     if any(r <= 0 for r in rcs_list):
         raise ValueError("RCS must be > 0 m^2")
-    have_heights = h_radar_m is not None and h_target_m is not None
-    if multipath and not have_heights:
+    heights = ((h_radar_m, h_target_m) if h_radar_m is not None and h_target_m is not None
+               else None)
+    if multipath and heights is None:
         raise ValueError("multipath needs the radar and target heights")
     snr, basis, warnings = required_snr(pd, pfa, n_noncoh, target)
-    hz = radio_horizon(h_radar_m, h_target_m, k)["max_los_km"] if have_heights else None
+    hz = radio_horizon(*heights, k)["max_los_km"] if heights is not None else None
     rows = []
     lobing_note = None
     for rcs in rcs_list:
@@ -110,12 +119,13 @@ def detect_radar(pt_w: float, g_dbi: float, f_hz: float, rcs_list: list[float], 
                    n_pulses=n_coh)["max_range_km"] * 1e3
         row: Result = {"rcs_m2": rcs, "rcs_dBsm": 10 * math.log10(rcs),
                        "free_space_range_km": r0 / 1e3}
-        if multipath:
+        if multipath and heights is not None:
+            hr, ht = heights
             # two-way: SNR(R) = SNR_req * (R0 F(R) / R)^4, so it closes while R <= R0 F(R)
-            def closes(d: float, r0: float = r0) -> bool:
-                r = reflection(d, f_hz, h_radar_m, h_target_m, ground, pol, earth, k, rough_m)
+            def closes(d: float, r0: float = r0, hr: float = hr, ht: float = ht) -> bool:
+                r = reflection(d, f_hz, hr, ht, ground, pol, earth, k, rough_m)
                 return r["d_direct_m"] <= r0 * r["factor"]  # slant range vs R0 F
-            r_min = max(SCAN_MIN_M, abs(h_target_m - h_radar_m)
+            r_min = max(SCAN_MIN_M, abs(ht - hr)
                         / math.tan(math.radians(max_elev_deg)))
             mp = scan_range(closes, upper_m=max(MULTIPATH_SCAN_SPAN * r0, 2 * r_min),
                             lower_m=r_min)
@@ -123,7 +133,7 @@ def detect_radar(pt_w: float, g_dbi: float, f_hz: float, rcs_list: list[float], 
             if "last_lobe_m" in mp:
                 row["multipath_last_lobe_km"] = mp["last_lobe_m"] / 1e3
                 if rough_m == 0:
-                    lobing_note = "nulls assume smooth ground; real terrain fills them, so pass --rough (RMS height) for a realistic continuous range"
+                    lobing_note = LOBING_NOTE
         if hz is not None:
             best = row.get("multipath_range_km", r0 / 1e3)
             row["detection_range_km"] = min(best, hz)
@@ -133,13 +143,13 @@ def detect_radar(pt_w: float, g_dbi: float, f_hz: float, rcs_list: list[float], 
                    "coherent_pulses": n_coh, "noncoherent_pulses": n_noncoh, "ranges": rows}
     if hz is not None:
         out["radar_horizon_km"] = hz
-    if multipath:
+    if multipath and heights is not None:
         if lobing_note:
             out["lobing_note"] = lobing_note
         out.update({"multipath": f"{earth} earth, {ground} ground, {pol}-pol, "
                                  f"rough {rough_m:g} m",
                     "coverage_checked_below_elevation_deg": max_elev_deg,
-                    **lobe_angles(f_hz, h_radar_m)})
+                    **lobe_angles(f_hz, heights[0])})
         warnings.append("multipath assumes equal antenna gain on the direct and reflected rays "
                         "and a smooth surface; rough ground and narrow beams weaken the lobing")
     warnings.append("clutter, terrain masking and target aspect usually shorten these ranges "
@@ -169,7 +179,7 @@ def detect_rf(emitter_eirp_dbm: float, f_hz: float, bw_hz: float, nf_db: float,
         if "last_lobe_m" in tr:
             out["last_lobe_km"] = tr["last_lobe_m"] / 1e3
             if rough_m == 0:
-                out["lobing_note"] = "nulls assume smooth ground; real terrain fills them, so pass --rough (RMS height) for a realistic continuous range"
+                out["lobing_note"] = LOBING_NOTE
     out["note"] = ("emitter EIRP and duty cycle vary by model and mode; a hopping or bursty "
                    "signal needs the sensor bandwidth and dwell to match it")
     return out

@@ -89,7 +89,7 @@ command for structured output. `rfcalc.py <cmd> -h` lists every option.
 | EIRP / ERP | `eirp 37 --gtx 3 --ltx 1.5` |
 | Sensitivity | `sens 25kHz --nf 8 --snr 10` |
 | Fade margin | `fademargin --reliability 99.9` (Rayleigh) / `fademargin --reliability 99.9 --kfactor 10` (Rician) / `--margin 15` |
-| Free space vs two-ray over ground | `pathloss 900MHz 3km 30m 1.5m --ground average --pol v --earth curved` (sea fresh-water wet average dry pec; `--earth flat`) |
+| Free space vs two-ray over ground | `pathloss 900MHz 3km 30m 1.5m --ground average --pol v --earth curved --rough 0.3m` (sea fresh-water wet average dry pec; `--earth flat`) |
 | Obstacle Fresnel clearance | `clearance 6GHz 20km 8km --htx 140m --hrx 120m --hobs 110m` (heights on one datum, e.g. ASL; also checks `--kmin`, default 2/3) |
 | Link budget + max range | `budget --f 900MHz --d 5km --ptx 30 --gtx 6 --grx 3 --bw 200kHz --nf 7 --snr 9 --reliability 99 --model tworay --ht 30m --hr 1.5m` |
 | Radar detection range vs RCS | `detect-radar --pt 10 --g 30 --f 10GHz --rcs 0.01 0.1 --bw 1MHz --nf 5 --losses 6 --pulses 64 --hradar 5m --htarget 100m` |
@@ -103,6 +103,12 @@ the fading margin (`--fade`, or `--reliability` with Rayleigh, or Rician with `-
 `detect-radar` gets the required SNR from Albersheim (`--target steady`) or Shnidman (`--target swerling0..4`,
 `--noncoh N`), exact for Swerling 1 at one pulse. `--pulses` adds coherent gain. `--multipath` adds two-way
 ground lobing: quote `multipath_range_km` (continuous), not the lobe peaks.
+
+Two-ray, budget and detect outputs can carry two notes. `lobing_note` means the smooth-ground nulls set
+the continuous range, so rerun with a realistic `--rough` (crops 0.1-0.3 m, rough land 0.5-1 m, calm
+sea 0.1 m) and report both runs. `lobe_note` means the path closes inside a lobe beyond the first null.
+Say so in one plain sentence ("closes at 12 km, but there are gaps nearer in, from about X km") rather
+than listing max range, last lobe and closes side by side.
 
 ## Plots: `scripts/rfplot.py` (matplotlib)
 `smith f.s1p`, `sweep f.s2p`, `filter 5 --kind chebyshev`, `profile p.csv --f 6GHz --htx 30 --hrx 30`,
@@ -135,8 +141,15 @@ the RL threshold, IL / -3 dB passband / group delay for .s2p, and values at chos
 5. Optional extras (scipy, itur, matplotlib, pyvisa) are listed in `requirements-optional.txt`. If one is
    missing, say so and give the install command.
 6. `docs/examples.md` has 31 worked problems with real output; use them as answer templates.
-7. Detection ranges are clutter-free upper bounds. Give a band across several RCS or EIRP values, treat drones as
-   fluctuating targets (`swerling1`/`swerling3`), and say
-   that clutter, multipath, terrain masking and target aspect usually cut them. Use only generic, public
+7. Detection ranges are clutter-free upper bounds. Lead with one band across the RCS or EIRP values
+   given (or assumed and stated). Treat drones as fluctuating targets (`swerling1`/`swerling3`). When a
+   fluctuating model is used, also run `--target steady` and state the SNR penalty in dB. Don't blend
+   the two into one range. Say that clutter, multipath, terrain masking and target aspect usually cut
+   these ranges. Use only generic, public
    engineering: no specific operator's or vendor's system parameters.
-8. Use scikit-rf/scipy only for work the scripts don't cover, and check the current API through context7 first.
+8. Every fade-margin answer names its fading model. With Rayleigh (no `--kfactor`), add that a
+   line-of-sight (Rician) link needs less, and show the figure for a typical K (e.g. `--kfactor 6` or
+   `10`). With Rician, say what the Rayleigh figure would be.
+9. Don't round inputs before a calculation. Convert units with `convert` (e.g. `convert 5 w` gives 36.99 dBm)
+   and pass the exact value.
+10. Use scikit-rf/scipy only for work the scripts don't cover, and check the current API through context7 first.
