@@ -94,7 +94,7 @@ command for structured output. `rfcalc.py <cmd> -h` lists every option.
 | Link budget + max range | `budget --f 900MHz --d 5km --ptx 30 --gtx 6 --grx 3 --bw 200kHz --nf 7 --snr 9 --reliability 99 --model tworay --ht 30m --hr 1.5m` |
 | Radar detection range vs RCS | `detect-radar --pt 10 --g 30 --f 10GHz --rcs 0.01 0.1 --bw 1MHz --nf 5 --losses 6 --pulses 64 --hradar 5m --htarget 100m` |
 | ...fluctuating target + multipath | add `--target swerling1 --noncoh 4 --multipath` |
-| Microwave hop with rain + tree line | `budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model tworay --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818` |
+| Microwave hop with rain + tree line | `budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model fspl --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818` |
 | Passive RF detection range | `detect-rf --eirp 20 --f 2.44GHz --bw 10MHz --nf 6 --g 10 --hsensor 10m --htarget 100m` |
 
 `budget` takes `--sens` directly, or computes it from `--bw --nf --snr`. Required margin is the larger of
@@ -142,7 +142,9 @@ the RL threshold, IL / -3 dB passband / group delay for .s2p, and values at chos
    missing, say so and give the install command.
 6. `docs/examples.md` has 31 worked problems with real output; use them as answer templates.
 7. Detection ranges are clutter-free upper bounds. Lead with one band across the RCS or EIRP values
-   given (or assumed and stated). Treat drones as fluctuating targets (`swerling1`/`swerling3`). When a
+   given (or assumed and stated), from the model the question asks for (free space unless multipath or
+   fluctuation is requested). Put any extra model (multipath, rough ground, fluctuating target) in its
+   own labelled row after it. Treat drones as fluctuating targets (`swerling1`/`swerling3`). When a
    fluctuating model is used, also run `--target steady` and state the SNR penalty in dB. Don't blend
    the two into one range. Say that clutter, multipath, terrain masking and target aspect usually cut
    these ranges. Use only generic, public
@@ -150,6 +152,9 @@ the RL threshold, IL / -3 dB passband / group delay for .s2p, and values at chos
 8. Every fade-margin answer names its fading model. With Rayleigh (no `--kfactor`), add that a
    line-of-sight (Rician) link needs less, and show the figure for a typical K (e.g. `--kfactor 6` or
    `10`). With Rician, say what the Rayleigh figure would be.
-9. Don't round inputs before a calculation. Convert units with `convert` (e.g. `convert 5 w` gives 36.99 dBm)
+9. Two-ray (`--model tworay`, `--multipath`) assumes antennas with broad beams. For dishes and other
+   high-gain point-to-point antennas (about 20 dBi and up, which the output flags with `beam_note`),
+   use `--model fspl`. Keep clearance and rain checks in that run.
+10. Don't round inputs before a calculation. Convert units with `convert` (e.g. `convert 5 w` gives 36.99 dBm)
    and pass the exact value.
-10. Use scikit-rf/scipy only for work the scripts don't cover, and check the current API through context7 first.
+11. Use scikit-rf/scipy only for work the scripts don't cover, and check the current API through context7 first.

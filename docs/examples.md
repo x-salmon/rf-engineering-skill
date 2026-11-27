@@ -421,28 +421,27 @@ model: Rician, K = 10 dB
 ## 18 GHz hop with a tree line, Rician multipath and rain: does it meet 99.99 %?
 
 ```console
-$ rfcalc.py budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model tworay --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818
+$ rfcalc.py budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model fspl --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818
 eirp_dBm: 57
-path_loss_model: tworay
-earth: curved
-path_loss_db: 133.9672
+path_loss_model: fspl
+path_loss_db: 139.1369
 obstacle_clearance_pct_f1: 125.8756
 obstacle_meets_60pct: True
 diffraction_loss_db: 0
 obstacle_clearance_pct_f1_at_k_min: 96.3176
 diffraction_loss_db_at_k_min: 0
 misc_loss_db: 0
-received_dBm: -39.9672
+received_dBm: -45.1369
 sensitivity_dBm: -75
-link_margin_db: 35.0328
+link_margin_db: 29.8631
 required_fade_margin_db: 13.5907
 fade_model: Rician, K = 10 dB
-fading_outage_pct: 15.92u
+fading_outage_pct: 54.21u
 rain_fade_db: 27.4553
 rain_p_pct: 0.01
-rain_outage_pct: 0.0049
+rain_outage_pct: 0.0079
 rain_outage_bound: exact
-excess_margin_db: 7.5775
+excess_margin_db: 2.4078
 closes: True
 radio_horizon_km: 48.6448
 ```

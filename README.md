@@ -111,7 +111,7 @@ For a fluctuating target with ground multipath, add `--target swerling1 --noncoh
 gives the continuous range to the first null and the farthest lobe separately.
 
 For a microwave hop with a tree line, Rician fading and rain:
-`budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model tworay --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818`
+`budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model fspl --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818`
 reports clearance at k = 4/3 and 2/3, the rain fade (here the limiting 27.5 dB), the Rician margin and the outages.
 
 Other commands: `eirp 37 --gtx 3 --ltx 1.5`, `sens 25kHz --nf 8 --snr 10`, `fademargin --reliability 99.9 --kfactor 10`,
@@ -123,7 +123,7 @@ See **[docs/examples.md](docs/examples.md)** for 31 worked problems with real ou
 `tools/gen_examples.py`, so the outputs always match the code.
 
 ## Validation
-135 tests run in CI on Linux and Windows, with Python 3.10 and 3.13, both with and without the optional extras,
+136 tests run in CI on Linux and Windows, with Python 3.10 and 3.13, both with and without the optional extras,
 plus a ruff lint job. All modules are type-annotated and mypy-clean.
 They check against published values: kT = -174 dBm/Hz, FSPL, the Matthaei Chebyshev and Bessel tables,
 P.526 knife-edge (6 dB at grazing), P.838 coefficients, Hata, BPSK 9.6 dB at 1e-5, the Shannon limit, ISS orbit,

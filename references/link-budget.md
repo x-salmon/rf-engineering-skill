@@ -47,6 +47,9 @@ textbook or exact value (`tests/test_link.py`), and the source.
     and the real loss is higher. Beyond the radio horizon the loss is infinite, because a diffraction
     model is needed there.
 - Far field (Gamma -> -1, beyond the crossover 4 pi ht hr / lambda): PL = 40 log d - 20 log(ht hr)
+- Antenna pattern: two-ray assumes the reflected ray gets the same antenna gain as the direct one
+  (broad beams: mobiles, whips, sector antennas). Dishes and other high-gain antennas (about 20 dBi and up)
+  discriminate against it, so use free space. `budget` adds `beam_note` when two-ray is used with them.
 - Checks: Gamma -> -1 at grazing; Gamma_v = 0 at the Brewster angle sin psi_B = 1 / sqrt(er + 1);
   far-field 110.46 dB for 50 m / 1.5 m / 5 km; equal grazing angles at the reflection point; midpoint
   reflection for equal heights; huge ae reproduces flat earth to 0.01 dB with D -> 1

@@ -26,6 +26,9 @@ K_MIN_DEFAULT = 2 / 3  # sub-refractive planning check (ITU-R P.530)
 RICIAN_K_MAX_DB = 30.0
 RICIAN_MARGIN_MAX_DB = 120.0
 RAIN_P_MIN, RAIN_P_MAX = 0.001, 1.0  # P.530 scaling range, percent of time
+# Above about this gain the beam (HPBW roughly < 20 deg) discriminates against the ground ray,
+# which two-ray assumes arrives with full antenna gain.
+NARROW_BEAM_GAIN_DBI = 20.0
 LOBING_NOTE = ("nulls assume smooth ground; real terrain fills them, so pass --rough "
                "(RMS height) for a realistic continuous range")
 
@@ -387,6 +390,9 @@ def budget(f_hz: float, d_m: float, p_tx_dbm: float, g_tx: float = 0.0, g_rx: fl
     if model == "tworay" and pl_db is None:
         out["earth"] = earth
     out["path_loss_db"] = pl
+    if model == "tworay" and pl_db is None and max(g_tx, g_rx) >= NARROW_BEAM_GAIN_DBI:
+        out["beam_note"] = ("high-gain antennas suppress the ground-reflected ray that two-ray "
+                            "assumes at full gain; use --model fspl for this link")
     if obstacle is not None:
         if ht_m is None or hr_m is None:
             raise ValueError("an obstacle needs both antenna heights on the same datum")

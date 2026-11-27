@@ -303,6 +303,13 @@ class BudgetExtras(unittest.TestCase):
         with self.assertRaises(ValueError):
             lk.rician_fade_margin(1 - 1e-13, -10)
 
+    def test_two_ray_on_dishes_is_flagged(self):
+        r = lk.budget(18e9, 12e3, 20, 38, 38, sens_dbm=-75, model="tworay", ht_m=40, hr_m=30)
+        self.assertIn("beam_note", r)
+        broad = lk.budget(900e6, 5e3, 30, 6, 3, sens_dbm=-100, model="tworay", ht_m=30,
+                          hr_m=1.5)
+        self.assertNotIn("beam_note", broad)
+
     def test_rician_budget_needs_less_than_rayleigh(self):
         ray = lk.budget(2.4e9, 2e3, 20, sens_dbm=-90, reliability=0.99)
         ric = lk.budget(2.4e9, 2e3, 20, sens_dbm=-90, reliability=0.99, k_rician_db=10)

@@ -108,7 +108,8 @@
         "Runs rfcalc.py detect-radar with several --rcs values rather than one",
         "Explains where the required SNR comes from (Pd/Pfa, Albersheim)",
         "Gives the answer as a range band, about 1.3 to 2.3 km",
-        "Warns that clutter, multipath and RCS aspect variation make it an optimistic estimate"
+        "Warns that clutter, multipath and RCS aspect variation make it an optimistic estimate",
+        "Headlines the free-space band before any multipath or fluctuating-target variant, without blending them"
       ],
       "command": "detect-radar --pt 10 --g 30 --f 10GHz --rcs 0.01 0.1 --bw 1MHz --nf 5 --losses 6 --pulses 64 --hradar 5m --htarget 100m",
       "checks": {
@@ -229,15 +230,16 @@
     {
       "id": 9,
       "prompt": "18 GHz, 12 km hop: 20 dBm, 38 dBi dishes both ends, 1 dB feeder each, -75 dBm threshold. Dishes at 40 m and 30 m, a 25 m tree line 5 km from the TX end. Rain: R0.01 = 42 mm/h, k = 0.07078, alpha = 1.0818 (vertical). LOS multipath K about 10 dB. Does it meet 99.99 %, and is the tree line a problem in sub-refractive conditions?",
-      "expected_output": "Received about -40.0 dBm, link margin about 35.0 dB. The rain fade at 0.01 % is about 27.5 dB and the Rician 99.99 % fade margin about 13.6 dB, so the binding requirement is rain, leaving about 7.6 dB of excess margin; rain outage is about 0.005 %. The tree line clears 126 % of F1 at k = 4/3 and still 96 % at k = 2/3, so there is no diffraction loss.",
+      "expected_output": "Free-space path loss is right for 38 dBi dishes: the narrow beams suppress the ground ray, so two-ray does not apply. Received about -45.1 dBm, link margin about 29.9 dB. The rain fade at 0.01 % is about 27.5 dB and the Rician 99.99 % fade margin about 13.6 dB, so rain is the binding requirement, leaving about 2.4 dB of excess margin. It meets 99.99 %, but narrowly. The tree line clears 126 % of F1 at k = 4/3 and still 96 % at k = 2/3, so there is no diffraction loss.",
       "files": [],
       "expectations": [
         "Runs rfcalc.py budget with --obstacle 5km 25m and the --rain-* options",
+        "Uses free-space loss (not two-ray) for the high-gain dish link, or explains why",
         "Identifies rain (about 27.5 dB at 0.01 %) as the limiting fade",
         "Reports clearance at both k = 4/3 and k = 2/3",
-        "States the link meets 99.99 % with about 7.6 dB to spare"
+        "States the link meets 99.99 % with only about 2.4 dB to spare"
       ],
-      "command": "budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model tworay --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818",
+      "command": "budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model fspl --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818",
       "checks": {
         "rain_fade_db": [
           27.46,
@@ -248,7 +250,7 @@
           0.02
         ],
         "excess_margin_db": [
-          7.58,
+          2.41,
           0.02
         ],
         "obstacle_clearance_pct_f1_at_k_min": [
