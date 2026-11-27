@@ -14,15 +14,16 @@ import cmath
 import csv
 import math
 import sys
+from collections.abc import Sequence
 
 _FREQ = {"hz": 1.0, "khz": 1e3, "mhz": 1e6, "ghz": 1e9}
 
 
-def parse(path):
+def parse(path: str) -> tuple[list[float], list[list[list[complex]]], float, int]:
     """Return (freqs_hz, list of matrices [n][n] complex, z0, nports)."""
     nports = int(path.lower().rsplit(".s", 1)[1].rstrip("pP"))
     unit, fmt, z0, ptype = 1e9, "ma", 50.0, "s"
-    nums = []
+    nums: list[float] = []
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.split("!", 1)[0].strip()
@@ -49,7 +50,8 @@ def parse(path):
     per = 1 + 2 * nports * nports
     if len(nums) % per:
         raise ValueError("data length does not match port count")
-    freqs, mats = [], []
+    freqs: list[float] = []
+    mats: list[list[list[complex]]] = []
     for k in range(0, len(nums), per):
         row = nums[k:k + per]
         freqs.append(row[0] * unit)
@@ -64,25 +66,27 @@ def parse(path):
     return freqs, mats, z0, nports
 
 
-def _to_c(a, b, fmt):
+def _to_c(a: float, b: float, fmt: str) -> complex:
     if fmt == "ri":
         return complex(a, b)
     mag = 10 ** (a / 20) if fmt == "db" else a
     return cmath.rect(mag, math.radians(b))
 
 
-def db(x):
+def db(x: complex) -> float:
     return 20 * math.log10(max(abs(x), 1e-15))
 
 
-def vswr(g):
+def vswr(g: complex) -> float:
     g = min(abs(g), 0.999999)
     return (1 + g) / (1 - g)
 
 
-def bands_above(freqs, values, threshold):
+def bands_above(freqs: Sequence[float], values: Sequence[float],
+                threshold: float) -> list[tuple[float, float]]:
     """Contiguous frequency ranges where value >= threshold (linear interp at edges)."""
-    out, start = [], None
+    out: list[tuple[float, float]] = []
+    start: float | None = None
     for i, v in enumerate(values):
         if v >= threshold and start is None:
             start = _edge(freqs, values, i - 1, i, threshold) if i else freqs[0]
@@ -94,13 +98,14 @@ def bands_above(freqs, values, threshold):
     return out
 
 
-def _edge(f, v, i, j, t):
+def _edge(f: Sequence[float], v: Sequence[float], i: int, j: int, t: float) -> float:
     if v[j] == v[i]:
         return f[j]
     return f[i] + (t - v[i]) * (f[j] - f[i]) / (v[j] - v[i])
 
 
-def interp(freqs, mats, f, r, col):
+def interp(freqs: Sequence[float], mats: Sequence[list[list[complex]]], f: float, r: int,
+           col: int) -> complex:
     if not freqs[0] <= f <= freqs[-1]:
         raise ValueError(f"{f / 1e6:.3f} MHz outside file range")
     for i in range(1, len(freqs)):
@@ -110,7 +115,7 @@ def interp(freqs, mats, f, r, col):
     return mats[-1][r][col]
 
 
-def summarize(path, rl_thresh, at, csv_path):
+def summarize(path: str, rl_thresh: float, at: list[float] | None, csv_path: str | None) -> None:
     freqs, mats, z0, n = parse(path)
     rl = [-db(m[0][0]) for m in mats]
     best = max(range(len(rl)), key=rl.__getitem__)
@@ -152,7 +157,7 @@ def summarize(path, rl_thresh, at, csv_path):
             w = csv.writer(fh)
             head = ["freq_hz", "s11_db", "return_loss_db", "vswr"]
             w.writerow(head + (["s21_db", "s12_db", "s22_db"] if n == 2 else []))
-            for f, m in zip(freqs, mats):
+            for f, m in zip(freqs, mats, strict=False):
                 row = [f, db(m[0][0]), -db(m[0][0]), vswr(m[0][0])]
                 if n == 2:
                     row += [db(m[1][0]), db(m[0][1]), db(m[1][1])]
@@ -160,12 +165,12 @@ def summarize(path, rl_thresh, at, csv_path):
         print(f"wrote {csv_path}")
 
 
-def _freq(t):
+def _freq(t: str) -> float:
     from rfcalc import freq
     return freq(t)
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file")
