@@ -9,6 +9,8 @@ import json
 import math
 import re
 import sys
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 import rfcomms
 import rfcore as c
@@ -17,11 +19,10 @@ import rfdetect
 import rflink
 import rfpath
 import rfprop as p
+from rfargs import cplx, dist, freq, qty
 
-from rfargs import cplx, dist, freq, qty  # noqa: F401 (re-exported)
 
-
-def fmt(v):
+def fmt(v: Any) -> str:
     if isinstance(v, float):
         if math.isinf(v) or math.isnan(v):
             return str(v)
@@ -32,7 +33,7 @@ def fmt(v):
     return str(v)
 
 
-def eng(v):
+def eng(v: float) -> str:
     if v == 0:
         return "0"
     exp = int(math.floor(math.log10(abs(v)) / 3) * 3)
@@ -42,7 +43,7 @@ def eng(v):
     return f"{v / 10 ** exp:.4g}{sym}"
 
 
-def show(obj, indent=0):
+def show(obj: Any, indent: int = 0) -> None:
     pad = "  " * indent
     if isinstance(obj, dict):
         for k, v in obj.items():
@@ -59,9 +60,9 @@ def show(obj, indent=0):
                 print(pad + fmt(item))
 
 
-def parse_stages(specs):
+def parse_stages(specs: Iterable[str]) -> list[dict[str, Any]]:
     """'gain:nf[:oip3]' per stage, e.g. 20:1.2:30  -3:3  (passive -3 dB)."""
-    out = []
+    out: list[dict[str, Any]] = []
     for s in specs:
         parts = [float(x.replace("~", "-")) for x in s.split(":")]
         if len(parts) not in (2, 3):
@@ -71,7 +72,7 @@ def parse_stages(specs):
     return out
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="rfcalc", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="emit JSON")
@@ -266,7 +267,7 @@ def build_parser():
     return ap
 
 
-def run(args):
+def run(args: argparse.Namespace) -> dict[str, Any]:
     if getattr(args, "func", None):
         return args.func(args)
     cmd = args.cmd
@@ -361,13 +362,13 @@ def run(args):
     raise ValueError(f"unknown command {cmd}")
 
 
-def snap_values(obj, series):
+def snap_values(obj: Any, series: str) -> Any:
     """Return a copy with '<key>_<series>' added beside every *_H / *_F value."""
     if isinstance(obj, list):
         return [snap_values(x, series) for x in obj]
     if not isinstance(obj, dict):
         return obj
-    out = {}
+    out: dict[str, Any] = {}
     for k, v in obj.items():
         out[k] = snap_values(v, series)
         if isinstance(v, float) and v > 0 and k.endswith(("_H", "_F")):
@@ -378,7 +379,7 @@ def snap_values(obj, series):
 _NEG_STAGE = re.compile(r"^-[\d.]+(?:e-?\d+)?:|^[\d.]+[kMG]?:-")
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # argparse reads "-3:3" (a passive -3 dB stage) as a flag; shield it with "~"
     argv = [a.replace("-", "~") if _NEG_STAGE.match(a) else a for a in argv]

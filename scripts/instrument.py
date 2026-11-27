@@ -17,11 +17,13 @@ SCPI dialects differ; see references/instruments.md for vendor command tables.
 import argparse
 import csv
 import sys
+from collections.abc import Sequence
+from typing import Any
 
 TIMEOUT_MS = 10_000
 
 
-def _rm():
+def _rm() -> Any:
     try:
         import pyvisa
     except ImportError:
@@ -32,21 +34,22 @@ def _rm():
         return pyvisa.ResourceManager("@py")
 
 
-def _open(resource):
+def _open(resource: str) -> Any:
     inst = _rm().open_resource(resource)
     inst.timeout = TIMEOUT_MS
     return inst
 
 
-def _check_error(inst):
+def _check_error(inst: Any) -> str | None:
+    from pyvisa.errors import VisaIOError  # pyvisa is present: inst came from it
     try:
         err = inst.query(":SYST:ERR?").strip()
-    except Exception as exc:  # instrument may not implement SYST:ERR
+    except (VisaIOError, OSError, ValueError) as exc:  # may not implement SYST:ERR
         return f"(no SYST:ERR: {exc})"
     return None if err.startswith(("0", "+0")) else err
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=["list", "idn", "query", "write", "peak", "trace"])

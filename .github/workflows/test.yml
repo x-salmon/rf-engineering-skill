@@ -19,3 +19,8 @@ jobs:
         run: pip install -r requirements-optional.txt
       - name: Run tests (stdlib-only run proves no hidden dependencies)
         run: python -W ignore -m unittest discover tests -v
+      - name: Lint (once, not per matrix cell)
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13' && matrix.extras == 'none'
+        run: |
+          pip install ruff
+          ruff check scripts tests tools

@@ -1,36 +1,40 @@
 """Propagation, link budgets, path geometry, field strength, RF exposure, aviation channels."""
 import math
+from collections.abc import Callable
+from typing import Any
 
 from rfcore import C0, dbm_to_w, noise_floor
 
 EARTH_R_KM = 6371.0
 
 
-def fspl(d_m, f_hz):
+def fspl(d_m: float, f_hz: float) -> dict[str, Any]:
     """Free-space path loss (isotropic antennas), Friis: (4 pi d / lambda)^2."""
     if d_m <= 0 or f_hz <= 0:
         raise ValueError("distance and frequency must be > 0")
     lam = C0 / f_hz
     loss = 20 * math.log10(4 * math.pi * d_m / lam)
     far_field_note = "d is within ~1 wavelength: near field, FSPL invalid" if d_m < lam else None
-    out = {"fspl_db": loss, "lambda_m": lam}
+    out: dict[str, Any] = {"fspl_db": loss, "lambda_m": lam}
     if far_field_note:
         out["warning"] = far_field_note
     return out
 
 
-def fspl_distance(loss_db, f_hz):
+def fspl_distance(loss_db: float, f_hz: float) -> dict[str, Any]:
     lam = C0 / f_hz
     return {"distance_m": lam / (4 * math.pi) * 10 ** (loss_db / 20)}
 
 
-def link_budget(p_tx_dbm, g_tx_dbi, g_rx_dbi, f_hz, d_m, tx_loss_db=0.0, rx_loss_db=0.0,
-                misc_loss_db=0.0, rx_sens_dbm=None, bw_hz=None, nf_db=None, path_loss_db=None):
+def link_budget(p_tx_dbm: float, g_tx_dbi: float, g_rx_dbi: float, f_hz: float, d_m: float,
+                tx_loss_db: float = 0.0, rx_loss_db: float = 0.0, misc_loss_db: float = 0.0,
+                rx_sens_dbm: float | None = None, bw_hz: float | None = None,
+                nf_db: float | None = None, path_loss_db: float | None = None) -> dict[str, Any]:
     pl = path_loss_db if path_loss_db is not None else fspl(d_m, f_hz)["fspl_db"]
     eirp = p_tx_dbm - tx_loss_db + g_tx_dbi
     prx = eirp - pl - misc_loss_db + g_rx_dbi - rx_loss_db
-    out = {"eirp_dBm": eirp, "erp_dBm": eirp - 2.15, "path_loss_db": pl,
-           "received_dBm": prx, "received_W": dbm_to_w(prx)}
+    out: dict[str, Any] = {"eirp_dBm": eirp, "erp_dBm": eirp - 2.15, "path_loss_db": pl,
+                           "received_dBm": prx, "received_W": dbm_to_w(prx)}
     if bw_hz and nf_db is not None:
         floor = noise_floor(bw_hz, nf_db)["noise_floor_dBm"]
         out["noise_floor_dBm"] = floor
@@ -46,7 +50,8 @@ def link_budget(p_tx_dbm, g_tx_dbi, g_rx_dbi, f_hz, d_m, tx_loss_db=0.0, rx_loss
     return out
 
 
-def fresnel(d1_m, d2_m, f_hz, zone=1, k=4 / 3):
+def fresnel(d1_m: float, d2_m: float, f_hz: float, zone: int = 1,
+            k: float = 4 / 3) -> dict[str, Any]:
     """Fresnel radius at a point plus earth bulge and recommended clearance."""
     lam = C0 / f_hz
     d = d1_m + d2_m
@@ -56,7 +61,7 @@ def fresnel(d1_m, d2_m, f_hz, zone=1, k=4 / 3):
             "clearance_needed_above_obstacle_m": 0.6 * r + bulge, "k_factor": k}
 
 
-def radio_horizon(h1_m, h2_m=0.0, k=4 / 3):
+def radio_horizon(h1_m: float, h2_m: float = 0.0, k: float = 4 / 3) -> dict[str, Any]:
     re = k * EARTH_R_KM * 1e3
     d1 = math.sqrt(2 * re * h1_m + h1_m ** 2)
     d2 = math.sqrt(2 * re * h2_m + h2_m ** 2)
@@ -64,7 +69,7 @@ def radio_horizon(h1_m, h2_m=0.0, k=4 / 3):
             "max_los_km": (d1 + d2) / 1e3, "k_factor": k}
 
 
-def two_ray(d_m, f_hz, ht_m, hr_m):
+def two_ray(d_m: float, f_hz: float, ht_m: float, hr_m: float) -> dict[str, Any]:
     """Flat-earth two-ray ground reflection; exact form with reflection coeff -1."""
     lam = C0 / f_hz
     d_direct = math.sqrt(d_m ** 2 + (ht_m - hr_m) ** 2)
@@ -79,7 +84,8 @@ def two_ray(d_m, f_hz, ht_m, hr_m):
             "note": "far-field 40 dB/decade valid beyond crossover"}
 
 
-def hata(f_mhz, d_km, hb_m, hm_m, env="urban", city="medium"):
+def hata(f_mhz: float, d_km: float, hb_m: float, hm_m: float, env: str = "urban",
+         city: str = "medium") -> Any:
     """Okumura-Hata; COST-231 extension used automatically for 1500-2000 MHz."""
     warnings = []
     if not 150 <= f_mhz <= 2000:
@@ -107,16 +113,18 @@ def hata(f_mhz, d_km, hb_m, hm_m, env="urban", city="medium"):
         loss -= 2 * math.log10(f_mhz / 28) ** 2 + 5.4
     elif env == "open":
         loss -= 4.78 * lf ** 2 - 18.33 * lf + 40.94
-    out = {"model": model, "env": env, "path_loss_db": loss,
-           "fspl_db": fspl(d_km * 1e3, f_mhz * 1e6)["fspl_db"]}
+    out: dict[str, Any] = {"model": model, "env": env, "path_loss_db": loss,
+                           "fspl_db": fspl(d_km * 1e3, f_mhz * 1e6)["fspl_db"]}
     if warnings:
         out["warnings"] = warnings
     return out
 
 
-def field_strength(eirp_dbm=None, d_m=None, prx_dbm=None, f_mhz=None, g_dbi=0.0):
+def field_strength(eirp_dbm: float | None = None, d_m: float | None = None,
+                   prx_dbm: float | None = None, f_mhz: float | None = None,
+                   g_dbi: float = 0.0) -> dict[str, Any]:
     """E-field from EIRP at distance, or from received power and antenna gain (50 ohm)."""
-    out = {}
+    out: dict[str, Any] = {}
     if eirp_dbm is not None and d_m:
         e = math.sqrt(30 * dbm_to_w(eirp_dbm)) / d_m
         out.update({"E_V_per_m": e, "E_dBuV_per_m": 20 * math.log10(e * 1e6),
@@ -130,14 +138,16 @@ def field_strength(eirp_dbm=None, d_m=None, prx_dbm=None, f_mhz=None, g_dbi=0.0)
     return out
 
 
-def doppler(v_mps, f_hz, angle_deg=0.0):
+def doppler(v_mps: float, f_hz: float, angle_deg: float = 0.0) -> dict[str, Any]:
     fd = v_mps * f_hz * math.cos(math.radians(angle_deg)) / C0
     return {"doppler_shift_hz": fd, "coherence_time_s_approx": 0.423 / abs(fd) if fd else None}
 
 
-def antenna(gain_dbi=None, aperture_m2=None, f_hz=None, diameter_m=None, efficiency=0.55):
-    lam = C0 / f_hz
-    out = {"lambda_m": lam}
+def antenna(gain_dbi: float | None = None, aperture_m2: float | None = None,
+            f_hz: float | None = None, diameter_m: float | None = None,
+            efficiency: float = 0.55) -> dict[str, Any]:
+    lam = C0 / f_hz  # type: ignore[operator]
+    out: dict[str, Any] = {"lambda_m": lam}
     if diameter_m:
         g = efficiency * (math.pi * diameter_m / lam) ** 2
         out.update({"dish_gain_dBi": 10 * math.log10(g),
@@ -152,7 +162,8 @@ def antenna(gain_dbi=None, aperture_m2=None, f_hz=None, diameter_m=None, efficie
 
 
 # FCC 47 CFR 1.1310 MPE, mW/cm^2, f in MHz
-def _mpe_limit(f_mhz, occupational):
+def _mpe_limit(f_mhz: float, occupational: bool) -> float:
+    table: list[tuple[float, Callable[[float], float]]]
     if occupational:
         table = [(3, lambda f: 100), (30, lambda f: 900 / f ** 2), (300, lambda f: 1.0),
                  (1500, lambda f: f / 300), (100000, lambda f: 5.0)]
@@ -167,15 +178,17 @@ def _mpe_limit(f_mhz, occupational):
     raise ValueError("unreachable")
 
 
-def mpe(eirp_w, f_mhz, d_m=None, occupational=False, ground_reflection=True):
+def mpe(eirp_w: float, f_mhz: float, d_m: float | None = None, occupational: bool = False,
+        ground_reflection: bool = True) -> dict[str, Any]:
     """FCC MPE screening. Ground reflection factor 2.56 per OET Bulletin 65."""
     limit = _mpe_limit(f_mhz, occupational)
     factor = 2.56 if ground_reflection else 1.0
     # S (mW/cm^2) = factor * EIRP(W) * 1000 / (4 pi (100 d)^2) ; solve d for S = limit
     safe_d = math.sqrt(factor * eirp_w * 1000 / (4 * math.pi * limit)) / 100
-    out = {"limit_mW_cm2": limit, "class": "occupational" if occupational else "general public",
-           "min_compliance_distance_m": safe_d, "avg_time_min": 6 if occupational else 30,
-           "note": "EIRP should be time/duty averaged; screening only, not a full study"}
+    out: dict[str, Any] = {
+        "limit_mW_cm2": limit, "class": "occupational" if occupational else "general public",
+        "min_compliance_distance_m": safe_d, "avg_time_min": 6 if occupational else 30,
+        "note": "EIRP should be time/duty averaged; screening only, not a full study"}
     if d_m:
         s = factor * eirp_w * 1000 / (4 * math.pi * (100 * d_m) ** 2)
         out.update({"S_mW_cm2": s, "percent_of_limit": 100 * s / limit,
@@ -188,7 +201,7 @@ def mpe(eirp_w, f_mhz, d_m=None, occupational=False, ground_reflection=True):
 _833_OFFSET = {0: (0.0, 25), 5: (0.0, 8.33), 10: (25 / 3, 8.33), 15: (50 / 3, 8.33)}
 
 
-def atc_channel(name):
+def atc_channel(name: float | str) -> dict[str, Any]:
     """Map an ATC channel name (e.g. 118.010) to its carrier frequency and spacing."""
     khz_total = round(float(name) * 1000)
     mhz_part, khz = divmod(khz_total, 1000)
@@ -204,7 +217,7 @@ def atc_channel(name):
     return {"channel_name": name, "frequency_MHz": round(f_mhz, 6), "spacing_kHz": spacing}
 
 
-def atc_name(f_mhz, spacing_khz=8.33):
+def atc_name(f_mhz: float, spacing_khz: float = 8.33) -> dict[str, Any]:
     """Inverse: frequency to channel name."""
     base = math.floor(f_mhz * 1000 / 25 + 1e-9) * 25
     off = f_mhz * 1000 - base

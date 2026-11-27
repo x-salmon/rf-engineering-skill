@@ -10,6 +10,8 @@
 import argparse
 import math
 import sys
+from collections.abc import Sequence
+from typing import Any
 
 import rfcore
 import rfdesign
@@ -18,7 +20,7 @@ import touchstone
 from rfargs import dist, freq
 
 
-def _plt():
+def _plt() -> Any:
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -28,7 +30,7 @@ def _plt():
     return plt
 
 
-def smith(path, out):
+def smith(path: str, out: str) -> str:
     plt = _plt()
     f, mats, _, _ = touchstone.parse(path)
     fig, ax = plt.subplots(figsize=(6, 6))
@@ -39,13 +41,14 @@ def smith(path, out):
                 color="0.85", lw=0.7)
     for x in (0.2, 0.5, 1, 2, 5):  # constant-reactance arcs, clipped to the unit circle
         for sx in (x, -x):
-            pts = []
+            pts: list[tuple[float, float]] = []
             for a in t:
                 gx, gy = 1 + math.cos(a) / sx, 1 / sx + math.sin(a) / sx
                 if gx * gx + gy * gy <= 1.0001:
                     pts.append((gx, gy))
             if pts:
-                ax.plot(*zip(*pts), color="0.85", lw=0.7, ls="none", marker=".", ms=0.6)
+                ax.plot(*zip(*pts, strict=False), color="0.85", lw=0.7, ls="none",
+                        marker=".", ms=0.6)
     ax.plot([m[0][0].real for m in mats], [m[0][0].imag for m in mats], lw=1.6)
     ax.plot(mats[0][0][0].real, mats[0][0][0].imag, "o", label=f"{f[0] / 1e6:.2f} MHz")
     ax.plot(mats[-1][0][0].real, mats[-1][0][0].imag, "s", label=f"{f[-1] / 1e6:.2f} MHz")
@@ -59,7 +62,7 @@ def smith(path, out):
     return out
 
 
-def sweep(path, out):
+def sweep(path: str, out: str) -> str:
     plt = _plt()
     f, mats, _, n = touchstone.parse(path)
     mhz = [x / 1e6 for x in f]
@@ -75,7 +78,7 @@ def sweep(path, out):
     return out
 
 
-def filter_resp(order, kind, ripple, out):
+def filter_resp(order: int, kind: str, ripple: float, out: str) -> str:
     plt = _plt()
     g, _ = rfcore.prototype(order, kind, ripple)
     w = [10 ** (-2 + 3 * i / 600) for i in range(601)]
@@ -94,7 +97,7 @@ def filter_resp(order, kind, ripple, out):
     return out
 
 
-def profile_plot(csv_path, f_hz, htx, hrx, k, out):
+def profile_plot(csv_path: str, f_hz: float, htx: float, hrx: float, k: float, out: str) -> str:
     plt = _plt()
     prof = rfpath.load_profile_csv(csv_path)
     res = rfpath.analyze_profile(prof, f_hz, htx, hrx, k)
@@ -115,7 +118,7 @@ def profile_plot(csv_path, f_hz, htx, hrx, k, out):
     return out
 
 
-def array_plot(n, d_wl, steer, out):
+def array_plot(n: int, d_wl: float, steer: float, out: str) -> str:
     plt = _plt()
     kd = 2 * math.pi * d_wl
     beta = -kd * math.sin(math.radians(steer))
@@ -138,7 +141,7 @@ def array_plot(n, d_wl, steer, out):
     return out
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)

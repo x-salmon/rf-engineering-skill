@@ -3,14 +3,16 @@ antenna arrays, antenna isolation, helix and patch starting dimensions."""
 import bisect
 import cmath
 import math
+from collections.abc import Iterable, Sequence
+from typing import Any
 
-from rfargs import cplx, dist, freq, qty
+from rfargs import SubParsers, cplx, dist, freq, qty
 from rfcore import C0
 
 # ---------- polynomials (ascending coefficients) ----------
 
 
-def _pmul(a, b):
+def _pmul(a: Sequence[complex], b: Sequence[complex]) -> list[complex]:
     out = [0j] * (len(a) + len(b) - 1)
     for i, x in enumerate(a):
         for j, y in enumerate(b):
@@ -18,14 +20,14 @@ def _pmul(a, b):
     return out
 
 
-def _peval(p, s):
+def _peval(p: Sequence[complex], s: complex) -> complex:
     acc = 0j
     for c in reversed(p):
         acc = acc * s + c
     return acc
 
 
-def _roots(p):
+def _roots(p: Sequence[complex]) -> list[complex]:
     """Durand-Kerner with Newton polish. p ascending, leading coefficient non-zero."""
     p = [complex(c) for c in p]
     while abs(p[-1]) == 0:
@@ -37,7 +39,7 @@ def _roots(p):
     for _ in range(2000):
         delta = 0.0
         for i in range(n):
-            den = 1
+            den: complex = 1
             for j in range(n):
                 if i != j:
                     den *= z[i] - z[j]
@@ -56,13 +58,13 @@ def _roots(p):
     return z
 
 
-def bessel_poly(n):
+def bessel_poly(n: int) -> list[float]:
     """Reverse Bessel polynomial theta_n(s), ascending; delay = 1 s at DC."""
     return [math.factorial(2 * n - k) / (2 ** (n - k) * math.factorial(k)
                                          * math.factorial(n - k)) for k in range(n + 1)]
 
 
-def allpole_ladder(d):
+def allpole_ladder(d: list[float]) -> list[float]:
     """Equal-termination LC ladder g-values for S21 = D(0)/D(s) (Darlington synthesis)."""
     n = len(d) - 1
     k = d[0]
@@ -79,13 +81,13 @@ def allpole_ladder(d):
     for z in lhp:
         nr = _pmul(nr, [-z, 1])
     nr = [0j] * (zeros_at_origin // 2) + nr
-    nr = [c.real for c in nr]
-    a = [x + y for x, y in zip(d, nr)]
-    b = [x - y for x, y in zip(d, nr)]
+    nr_real = [c.real for c in nr]
+    a = [x + y for x, y in zip(d, nr_real, strict=False)]
+    b = [x - y for x, y in zip(d, nr_real, strict=False)]
     return _cauer(a, b, n)
 
 
-def _cauer(a, b, n):
+def _cauer(a: list[float], b: list[float], n: int) -> list[float]:
     """Continued fraction at infinity of A/B -> g-values."""
     g = []
     a, b = a[:], b[:]
@@ -106,9 +108,13 @@ def _cauer(a, b, n):
     return g
 
 
-def ladder_s21(g, w):
+def ladder_s21(g: Sequence[float], w: float) -> complex:
     """S21 of a shunt-first normalized ladder (1 ohm both ends) at w rad/s."""
-    a, b, c, d = 1, 0, 0, 1
+    a: complex = 1
+    b: complex = 0
+    c: complex = 0
+    d: complex = 1
+    m: tuple[complex, complex, complex, complex]
     for i, gk in enumerate(g):
         if i % 2 == 0:
             m = (1, 0, 1j * w * gk, 1)
@@ -119,7 +125,7 @@ def ladder_s21(g, w):
     return 2 / (a + b + c + d)
 
 
-def bessel_g(n, normalize="3db"):
+def bessel_g(n: int, normalize: str = "3db") -> list[float]:
     d = bessel_poly(n)
     g = allpole_ladder(d)
     if normalize == "delay":
@@ -134,7 +140,7 @@ def bessel_g(n, normalize="3db"):
     return [x * lo for x in g]
 
 
-def response(g, w_list):
+def response(g: Sequence[float], w_list: Iterable[float]) -> list[dict[str, Any]]:
     """|S21| dB and group delay (normalized seconds) of a ladder."""
     out = []
     for w in w_list:
@@ -147,7 +153,7 @@ def response(g, w_list):
     return out
 
 
-def elliptic(f_pass, f_stop, ripple_db, atten_db):
+def elliptic(f_pass: float, f_stop: float, ripple_db: float, atten_db: float) -> dict[str, Any]:
     try:
         from scipy import signal
     except ImportError as exc:
@@ -164,7 +170,7 @@ def elliptic(f_pass, f_stop, ripple_db, atten_db):
 
 # ---------- matching ----------
 
-def pi_match(rs, rl, f_hz, q):
+def pi_match(rs: float, rl: float, f_hz: float, q: float) -> dict[str, Any]:
     r_hi = max(rs, rl)
     q_min = math.sqrt(r_hi / min(rs, rl) - 1)
     if q <= q_min:
@@ -178,7 +184,7 @@ def pi_match(rs, rl, f_hz, q):
             "loaded_Q": q, "bandwidth_hz_approx": f_hz / q}
 
 
-def t_match(rs, rl, f_hz, q):
+def t_match(rs: float, rl: float, f_hz: float, q: float) -> dict[str, Any]:
     r_lo = min(rs, rl)
     q_min = math.sqrt(max(rs, rl) / r_lo - 1)
     if q <= q_min:
@@ -191,12 +197,12 @@ def t_match(rs, rl, f_hz, q):
             "L2_H": q2 * rl / w, "loaded_Q": q, "bandwidth_hz_approx": f_hz / q}
 
 
-def _line_y(zl, z0, beta_l):
+def _line_y(zl: complex, z0: float, beta_l: float) -> complex:
     t = math.tan(beta_l)
     return 1 / (z0 * (zl + 1j * z0 * t) / (z0 + 1j * zl * t))
 
 
-def _stub_len(b_needed, y0, short):
+def _stub_len(b_needed: float, y0: float, short: bool) -> float:
     """Electrical length (wavelengths) of a stub with input susceptance b_needed."""
     if short:  # Y = -j Y0 cot(bl)
         bl = math.atan2(-y0, b_needed) if b_needed else math.pi / 2
@@ -205,7 +211,7 @@ def _stub_len(b_needed, y0, short):
     return (bl / (2 * math.pi)) % 0.5
 
 
-def single_stub(zl, z0=50.0, short=True):
+def single_stub(zl: complex, z0: float = 50.0, short: bool = True) -> dict[str, Any]:
     """Shunt single-stub: solve d by sweeping, then verify the match numerically."""
     y0 = 1 / z0
     sols = []
@@ -239,7 +245,8 @@ def single_stub(zl, z0=50.0, short=True):
     return {"solutions": out}
 
 
-def double_stub(zl, z0=50.0, spacing_wl=0.125, short=True):
+def double_stub(zl: complex, z0: float = 50.0, spacing_wl: float = 0.125,
+                short: bool = True) -> dict[str, Any]:
     """Two shunt stubs, the first at the load, spaced spacing_wl. Numeric solve + verify."""
     y0 = 1 / z0
     yl = 1 / zl
@@ -270,13 +277,13 @@ SERIES = {"E6": E24[::4], "E12": E24[::2], "E24": E24,
           "E96": [round(10 ** (i / 96), 2) for i in range(96)]}
 
 
-def nearest(value, series="E24"):
+def nearest(value: float, series: str = "E24") -> dict[str, Any]:
     vals = SERIES[series.upper()]
     if value <= 0:
         raise ValueError("value must be > 0")
     exp = math.floor(math.log10(value))
     mant = value / 10 ** exp
-    cands = vals + [10.0]
+    cands = [*vals, 10.0]
     i = bisect.bisect_left(cands, mant)
     best = min(cands[max(i - 1, 0): i + 1], key=lambda c: abs(math.log(c / mant)))
     snapped = best * 10 ** exp
@@ -286,12 +293,13 @@ def nearest(value, series="E24"):
 
 # ---------- antennas ----------
 
-def array_factor(n, d_wl, steer_deg=0.0, theta_deg=None):
+def array_factor(n: int, d_wl: float, steer_deg: float = 0.0,
+                 theta_deg: float | None = None) -> dict[str, Any]:
     """Uniform linear array; angles from broadside."""
     kd = 2 * math.pi * d_wl
     beta = -kd * math.sin(math.radians(steer_deg))
 
-    def af(th):
+    def af(th: float) -> float:
         psi = kd * math.sin(math.radians(th)) + beta
         if abs(math.sin(psi / 2)) < 1e-12:
             return 1.0
@@ -302,11 +310,12 @@ def array_factor(n, d_wl, steer_deg=0.0, theta_deg=None):
         lo -= 0.01
     while hi < 90 and af(hi) ** 2 > 0.5:
         hi += 0.01
-    out = {"elements": n, "spacing_wl": d_wl, "steer_deg": steer_deg,
-           "hpbw_deg": hi - lo, "array_gain_db_approx": 10 * math.log10(n),
-           "max_grating_free_steer_deg": (math.degrees(math.asin(min(1 / d_wl - 1, 1)))
-                                          if d_wl < 1 else 0.0),
-           "progressive_phase_deg": math.degrees(beta)}
+    out: dict[str, Any] = {
+        "elements": n, "spacing_wl": d_wl, "steer_deg": steer_deg,
+        "hpbw_deg": hi - lo, "array_gain_db_approx": 10 * math.log10(n),
+        "max_grating_free_steer_deg": (math.degrees(math.asin(min(1 / d_wl - 1, 1)))
+                                       if d_wl < 1 else 0.0),
+        "progressive_phase_deg": math.degrees(beta)}
     if d_wl * (1 + abs(math.sin(math.radians(steer_deg)))) >= 1:
         out["warning"] = "grating lobe present at this spacing/steer"
     if theta_deg is not None:
@@ -314,7 +323,8 @@ def array_factor(n, d_wl, steer_deg=0.0, theta_deg=None):
     return out
 
 
-def isolation(f_hz, sep_m, mode="horizontal", g1_dbi=2.15, g2_dbi=2.15):
+def isolation(f_hz: float, sep_m: float, mode: str = "horizontal", g1_dbi: float = 2.15,
+              g2_dbi: float = 2.15) -> dict[str, Any]:
     lam = C0 / f_hz
     if mode == "horizontal":
         iso = 22 + 20 * math.log10(sep_m / lam) - (g1_dbi + g2_dbi)
@@ -325,7 +335,7 @@ def isolation(f_hz, sep_m, mode="horizontal", g1_dbi=2.15, g2_dbi=2.15):
     return {"isolation_db": iso, "separation_wl": sep_m / lam, "note": note}
 
 
-def helix(f_hz, turns, spacing_wl=0.25):
+def helix(f_hz: float, turns: float, spacing_wl: float = 0.25) -> dict[str, Any]:
     lam = C0 / f_hz
     c = lam
     s = spacing_wl * lam
@@ -337,7 +347,7 @@ def helix(f_hz, turns, spacing_wl=0.25):
             "input_R_ohm": 140 * c / lam, "ground_plane_min_m": 0.75 * lam}
 
 
-def patch(f_hz, er, h_m):
+def patch(f_hz: float, er: float, h_m: float) -> dict[str, Any]:
     """Rectangular microstrip patch, transmission-line model (Balanis)."""
     w = C0 / (2 * f_hz) * math.sqrt(2 / (er + 1))
     eeff = (er + 1) / 2 + (er - 1) / 2 * (1 + 12 * h_m / w) ** -0.5
@@ -356,7 +366,7 @@ def patch(f_hz, er, h_m):
 
 # ---------- CLI ----------
 
-def register(sp):
+def register(sp: SubParsers) -> None:
     a = sp.add_parser("bessel", help="Bessel (max-flat delay) ladder + response check")
     a.add_argument("order", type=int)
     a.add_argument("--norm", choices=["3db", "delay"], default="3db")
@@ -419,7 +429,7 @@ def register(sp):
     a.set_defaults(func=lambda x: patch(x.f, x.er, x.h))
 
 
-def _bessel_cmd(n, norm):
+def _bessel_cmd(n: int, norm: str) -> dict[str, Any]:
     g = bessel_g(n, norm)
     pts = response(g, [0.01, 0.5, 1.0, 2.0])
     return {"g": g, "normalization": "-3 dB at 1 rad/s" if norm == "3db"

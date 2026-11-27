@@ -5,13 +5,16 @@ OpenTopoData API (SRTM 30 m). Fetching sends the two endpoint coordinates and th
 points to that service. ITU rain/gas models use ITU-Rpy (`pip install itur`) for the
 P.837/P.838/P.676 data tables; P.530 rain scaling is implemented here directly.
 """
+import argparse
 import csv
 import json
 import math
 import urllib.parse
 import urllib.request
+from collections.abc import Sequence
+from typing import Any
 
-from rfargs import dist, freq
+from rfargs import SubParsers, dist, freq
 from rfcore import C0
 
 EARTH_R_M = 6_371_000.0
@@ -22,18 +25,18 @@ HTTP_TIMEOUT_S = 30
 
 # ---------- diffraction ----------
 
-def knife_edge_loss(v):
+def knife_edge_loss(v: float) -> float:
     """ITU-R P.526 eq. 31: J(v) = 6.9 + 20 log10(sqrt((v-0.1)^2 + 1) + v - 0.1), v > -0.78."""
     if v <= -0.78:
         return 0.0
     return 6.9 + 20 * math.log10(math.sqrt((v - 0.1) ** 2 + 1) + v - 0.1)
 
 
-def fresnel_v(h_m, d1_m, d2_m, lam_m):
+def fresnel_v(h_m: float, d1_m: float, d2_m: float, lam_m: float) -> float:
     return h_m * math.sqrt(2 * (d1_m + d2_m) / (lam_m * d1_m * d2_m))
 
 
-def knife_edge(f_hz, d1_m, d2_m, h_m):
+def knife_edge(f_hz: float, d1_m: float, d2_m: float, h_m: float) -> dict[str, Any]:
     lam = C0 / f_hz
     v = fresnel_v(h_m, d1_m, d2_m, lam)
     return {"v": v, "loss_db": knife_edge_loss(v),
@@ -42,7 +45,8 @@ def knife_edge(f_hz, d1_m, d2_m, h_m):
 
 # ---------- terrain ----------
 
-def great_circle_points(lat1, lon1, lat2, lon2, n):
+def great_circle_points(lat1: float, lon1: float, lat2: float, lon2: float,
+                        n: int) -> list[tuple[float, float, float]]:
     """n points (inclusive) along the great circle; returns [(lat, lon, dist_m)]."""
     p1, l1, p2, l2 = map(math.radians, (lat1, lon1, lat2, lon2))
     d = 2 * math.asin(math.sqrt(math.sin((p2 - p1) / 2) ** 2
@@ -63,13 +67,16 @@ def great_circle_points(lat1, lon1, lat2, lon2, n):
     return out
 
 
-def fetch_profile(lat1, lon1, lat2, lon2, n=TOPO_MAX_POINTS, dataset="srtm30m"):
+def fetch_profile(lat1: float, lon1: float, lat2: float, lon2: float, n: int = TOPO_MAX_POINTS,
+                  dataset: str = "srtm30m") -> list[tuple[float, float]]:
     n = max(2, min(n, TOPO_MAX_POINTS))
     pts = great_circle_points(lat1, lon1, lat2, lon2, n)
     locs = "|".join(f"{la:.6f},{lo:.6f}" for la, lo, _ in pts)
-    url = TOPO_URL.format(dataset=urllib.parse.quote(dataset), locs=urllib.parse.quote(locs, safe=",|."))
+    url = TOPO_URL.format(
+        dataset=urllib.parse.quote(dataset), locs=urllib.parse.quote(locs, safe=",|.")
+    )
     req = urllib.request.Request(url, headers={"User-Agent": "rf-engineering-skill"})
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:  # noqa: S310 (fixed https host)
+    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
         data = json.load(resp)
     if data.get("status") != "OK":
         raise ValueError(f"elevation service error: {data.get('error', data.get('status'))}")
@@ -78,10 +85,10 @@ def fetch_profile(lat1, lon1, lat2, lon2, n=TOPO_MAX_POINTS, dataset="srtm30m"):
         raise ValueError(f"elevation service returned {len(elev)} of {len(pts)} points")
     if any(e is None for e in elev):
         raise ValueError("elevation service returned gaps (sea or outside dataset)")
-    return [(d, float(e)) for (_, _, d), e in zip(pts, elev)]
+    return [(d, float(e)) for (_, _, d), e in zip(pts, elev, strict=False)]
 
 
-def load_profile_csv(path):
+def load_profile_csv(path: str) -> list[tuple[float, float]]:
     rows = []
     with open(path, newline="", encoding="utf-8") as fh:
         for row in csv.reader(fh):
@@ -93,7 +100,8 @@ def load_profile_csv(path):
     return sorted(rows)
 
 
-def analyze_profile(profile, f_hz, h_tx_m, h_rx_m, k=4 / 3, clutter_m=0.0):
+def analyze_profile(profile: Sequence[tuple[float, float]], f_hz: float, h_tx_m: float,
+                    h_rx_m: float, k: float = 4 / 3, clutter_m: float = 0.0) -> dict[str, Any]:
     """LOS clearance, first-Fresnel clearance and Deygout diffraction over a terrain profile."""
     lam = C0 / f_hz
     total = profile[-1][0] - profile[0][0]
@@ -125,7 +133,8 @@ def analyze_profile(profile, f_hz, h_tx_m, h_rx_m, k=4 / 3, clutter_m=0.0):
     }
 
 
-def deygout(pts, xa, ya, xb, yb, lam, depth=0, max_depth=2):
+def deygout(pts: Sequence[tuple[float, float]], xa: float, ya: float, xb: float, yb: float,
+            lam: float, depth: int = 0, max_depth: int = 2) -> float:
     """Deygout multiple knife-edge: main edge, then up to one subsidiary edge each side."""
     best, best_v = None, -0.78
     for x, h in pts:
@@ -146,7 +155,7 @@ def deygout(pts, xa, ya, xb, yb, lam, depth=0, max_depth=2):
 
 # ---------- ITU-R rain and gas ----------
 
-def _itur():
+def _itur() -> tuple[Any, Any, Any]:
     try:
         import itur  # noqa: F401
         from itur.models import itu676, itu837, itu838
@@ -156,8 +165,9 @@ def _itur():
     return itu676, itu837, itu838
 
 
-def rain_link(f_ghz, d_km, p_pct=0.01, r001=None, lat=None, lon=None, pol="v",
-              k=None, alpha=None):
+def rain_link(f_ghz: float, d_km: float, p_pct: float = 0.01, r001: float | None = None,
+              lat: float | None = None, lon: float | None = None, pol: str = "v",
+              k: float | None = None, alpha: float | None = None) -> dict[str, Any]:
     """ITU-R P.530-17 sec. 2.4.1 rain attenuation exceeded p % of an average year."""
     if k is None or alpha is None:
         _, _, i838 = _itur()
@@ -178,15 +188,16 @@ def rain_link(f_ghz, d_km, p_pct=0.01, r001=None, lat=None, lon=None, pol="v",
     c2 = 0.855 * c0 + 0.546 * (1 - c0)
     c3 = 0.139 * c0 + 0.043 * (1 - c0)
     ap = a001 * c1 * p_pct ** -(c2 + c3 * math.log10(p_pct))
-    out = {"R001_mm_h": r001, "k": k, "alpha": alpha, "gamma_dB_km": gamma,
-           "distance_factor_r": r, "A001_db": a001, "p_pct": p_pct, "A_p_db": ap,
-           "availability_pct": 100 - p_pct}
+    out: dict[str, Any] = {"R001_mm_h": r001, "k": k, "alpha": alpha, "gamma_dB_km": gamma,
+                           "distance_factor_r": r, "A001_db": a001, "p_pct": p_pct, "A_p_db": ap,
+                           "availability_pct": 100 - p_pct}
     if not 0.001 <= p_pct <= 1:
         out["warning"] = "P.530 scaling is defined for 0.001 % <= p <= 1 %"
     return out
 
 
-def gas_link(f_ghz, d_km, rho_g_m3=7.5, p_hpa=1013.25, t_k=288.15):
+def gas_link(f_ghz: float, d_km: float, rho_g_m3: float = 7.5, p_hpa: float = 1013.25,
+             t_k: float = 288.15) -> dict[str, Any]:
     """ITU-R P.676 Annex 1 line-by-line specific attenuation over a horizontal path."""
     i676, _, _ = _itur()
     a = i676.gaseous_attenuation_terrestrial_path(d_km, f_ghz, 0, rho_g_m3, p_hpa, t_k, "exact")
@@ -197,7 +208,7 @@ def gas_link(f_ghz, d_km, rho_g_m3=7.5, p_hpa=1013.25, t_k=288.15):
 
 # ---------- CLI ----------
 
-def register(sp):
+def register(sp: SubParsers) -> None:
     a = sp.add_parser("knife", help="single knife-edge diffraction loss (P.526)")
     a.add_argument("f", type=freq)
     a.add_argument("d1", type=dist)
@@ -240,7 +251,7 @@ def register(sp):
     a.set_defaults(func=lambda x: gas_link(x.f / 1e9, x.d / 1e3, x.rho, x.p, x.t))
 
 
-def _profile_cmd(x):
+def _profile_cmd(x: argparse.Namespace) -> dict[str, Any]:
     if x.csv:
         prof = load_profile_csv(x.csv)
     elif x.fetch:

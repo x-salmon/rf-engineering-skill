@@ -4,6 +4,8 @@ Pure standard library. Every function returns a plain dict so the CLI can print 
 """
 import cmath
 import math
+from collections.abc import Iterable
+from typing import Any
 
 K_BOLTZMANN = 1.380649e-23  # J/K (exact, SI 2019)
 T0 = 290.0  # K, IEEE reference temperature for noise figure
@@ -37,17 +39,17 @@ FT_PER_M = 3.28084
 
 # ---------- unit conversions ----------
 
-def dbm_to_w(dbm):
+def dbm_to_w(dbm: float) -> float:
     return 10 ** ((dbm - 30) / 10)
 
 
-def w_to_dbm(w):
+def w_to_dbm(w: float) -> float:
     if w <= 0:
         raise ValueError("power must be > 0 W")
     return 10 * math.log10(w) + 30
 
 
-def convert_power(value, unit, z0=50.0):
+def convert_power(value: float, unit: str, z0: float = 50.0) -> dict[str, Any]:
     """Convert one power/voltage quantity to every common form (into z0 ohms)."""
     unit = unit.lower()
     if unit == "dbm":
@@ -78,13 +80,13 @@ def convert_power(value, unit, z0=50.0):
     }
 
 
-def db_sum(levels_dbm):
+def db_sum(levels_dbm: Iterable[float]) -> dict[str, Any]:
     """Incoherent (power) sum of several dBm levels."""
     total = sum(dbm_to_w(x) for x in levels_dbm)
     return {"sum_dBm": w_to_dbm(total), "sum_W": total, "inputs": list(levels_dbm)}
 
 
-def wavelength(f_hz, vf=1.0):
+def wavelength(f_hz: float, vf: float = 1.0) -> dict[str, Any]:
     lam = C0 * vf / f_hz
     lam0 = C0 / f_hz
     return {
@@ -98,7 +100,8 @@ def wavelength(f_hz, vf=1.0):
 
 # ---------- noise and linearity ----------
 
-def noise_floor(bw_hz, nf_db=0.0, temp_k=T0, snr_db=None):
+def noise_floor(bw_hz: float, nf_db: float = 0.0, temp_k: float = T0,
+                snr_db: float | None = None) -> dict[str, Any]:
     ktb = 10 * math.log10(K_BOLTZMANN * temp_k * bw_hz) + 30
     out = {"kTB_dBm": ktb, "kT_dBm_per_Hz": ktb - 10 * math.log10(bw_hz),
            "noise_floor_dBm": ktb + nf_db}
@@ -107,15 +110,15 @@ def noise_floor(bw_hz, nf_db=0.0, temp_k=T0, snr_db=None):
     return out
 
 
-def nf_to_temp(nf_db):
+def nf_to_temp(nf_db: float) -> float:
     return T0 * (10 ** (nf_db / 10) - 1)
 
 
-def temp_to_nf(te_k):
+def temp_to_nf(te_k: float) -> float:
     return 10 * math.log10(1 + te_k / T0)
 
 
-def cascade(stages):
+def cascade(stages: list[dict[str, Any]]) -> dict[str, Any]:
     """Friis cascade. stages: list of dicts {gain_db, nf_db, oip3_dbm?}.
 
     Returns total gain, NF, Te, and input-referred IIP3 / output OIP3 if every stage
@@ -138,8 +141,8 @@ def cascade(stages):
                      "noise_contribution_lin": contrib})
         g_run *= g
     total_nf = 10 * math.log10(f_tot)
-    out = {"total_gain_db": 10 * math.log10(g_run), "total_nf_db": total_nf,
-           "total_te_K": nf_to_temp(total_nf), "stages": rows}
+    out: dict[str, Any] = {"total_gain_db": 10 * math.log10(g_run), "total_nf_db": total_nf,
+                           "total_te_K": nf_to_temp(total_nf), "stages": rows}
     if have_ip3:
         iip3 = 10 * math.log10(1 / inv_iip3)
         out["iip3_dBm"] = iip3
@@ -147,13 +150,13 @@ def cascade(stages):
     return out
 
 
-def sfdr(iip3_dbm, nf_db, bw_hz):
+def sfdr(iip3_dbm: float, nf_db: float, bw_hz: float) -> dict[str, Any]:
     floor = noise_floor(bw_hz, nf_db)["noise_floor_dBm"]
     return {"noise_floor_dBm": floor, "sfdr_db": 2 / 3 * (iip3_dbm - floor),
             "imd3_equals_floor_at_input_dBm": (2 * iip3_dbm + floor) / 3}
 
 
-def imd3(pin_dbm, iip3_dbm, gain_db=0.0):
+def imd3(pin_dbm: float, iip3_dbm: float, gain_db: float = 0.0) -> dict[str, Any]:
     """Two equal tones of pin each: third-order products at 2f1-f2, 2f2-f1."""
     out_tone = pin_dbm + gain_db
     im3_out = 3 * pin_dbm - 2 * iip3_dbm + gain_db
@@ -161,7 +164,7 @@ def imd3(pin_dbm, iip3_dbm, gain_db=0.0):
             "dBc": im3_out - out_tone}
 
 
-def imd_products(f1, f2, order=3):
+def imd_products(f1: float, f2: float, order: int = 3) -> dict[str, Any]:
     """All mixing products m*f1 + n*f2 with |m|+|n| == order (positive only)."""
     prods = set()
     for m in range(-order, order + 1):
@@ -176,7 +179,8 @@ def imd_products(f1, f2, order=3):
 
 # ---------- mismatch ----------
 
-def mismatch(vswr=None, rl_db=None, gamma=None, zl=None, z0=50.0):
+def mismatch(vswr: float | None = None, rl_db: float | None = None, gamma: float | None = None,
+             zl: complex | None = None, z0: float = 50.0) -> dict[str, Any]:
     if zl is not None:
         g = (zl - z0) / (zl + z0)
         gamma = abs(g)
@@ -205,7 +209,7 @@ def mismatch(vswr=None, rl_db=None, gamma=None, zl=None, z0=50.0):
     return out
 
 
-def mismatch_uncertainty(gamma_source, gamma_load):
+def mismatch_uncertainty(gamma_source: float, gamma_load: float) -> dict[str, Any]:
     """Worst-case power-transfer uncertainty between two mismatched ports."""
     p = gamma_source * gamma_load
     return {"max_db": 20 * math.log10(1 + p), "min_db": 20 * math.log10(1 - p)}
@@ -213,7 +217,8 @@ def mismatch_uncertainty(gamma_source, gamma_load):
 
 # ---------- cables and lines ----------
 
-def cable_loss(cable, f_mhz, length_m, k1=None, k2=None):
+def cable_loss(cable: str, f_mhz: float, length_m: float, k1: float | None = None,
+               k2: float | None = None) -> dict[str, Any]:
     key = cable.lower()
     vf = None
     if k1 is None or k2 is None:
@@ -232,13 +237,13 @@ def cable_loss(cable, f_mhz, length_m, k1=None, k2=None):
             "note": "model fit; confirm against the part datasheet"}
 
 
-def skin_depth(f_hz, resistivity=1.68e-8, mu_r=1.0):
+def skin_depth(f_hz: float, resistivity: float = 1.68e-8, mu_r: float = 1.0) -> dict[str, Any]:
     d = math.sqrt(resistivity / (math.pi * f_hz * MU0 * mu_r))
     return {"skin_depth_m": d, "skin_depth_um": d * 1e6,
             "rs_ohm_per_sq": resistivity / d}
 
 
-def coax_z0(d_outer, d_inner, er=1.0):
+def coax_z0(d_outer: float, d_inner: float, er: float = 1.0) -> dict[str, Any]:
     if d_outer <= d_inner:
         raise ValueError("outer diameter must exceed inner")
     z = ETA0 / (2 * math.pi * math.sqrt(er)) * math.log(d_outer / d_inner)
@@ -248,7 +253,7 @@ def coax_z0(d_outer, d_inner, er=1.0):
             "units": "diameters in mm"}
 
 
-def microstrip(w, h, er, t=0.0):
+def microstrip(w: float, h: float, er: float, t: float = 0.0) -> dict[str, Any]:
     """Hammerstad-Jensen closed form (quasi-static, ~1 % for 0.1 < w/h < 10)."""
     if t > 0:  # effective width correction for strip thickness
         w = w + t / math.pi * (1 + math.log(2 * h / t))
@@ -263,7 +268,7 @@ def microstrip(w, h, er, t=0.0):
             "w_over_h": u}
 
 
-def microstrip_width(z0_target, h, er, t=0.0):
+def microstrip_width(z0_target: float, h: float, er: float, t: float = 0.0) -> dict[str, Any]:
     """Bisection on width for a target impedance."""
     lo, hi = 1e-4 * h, 50 * h
     for _ in range(200):
@@ -276,7 +281,7 @@ def microstrip_width(z0_target, h, er, t=0.0):
     return {"width": w, **microstrip(w, h, er, t)}
 
 
-def line_input_impedance(zl, z0, electrical_deg):
+def line_input_impedance(zl: float, z0: float, electrical_deg: float) -> dict[str, Any]:
     """Lossless line: Zin = Z0 (ZL + jZ0 tan bl) / (Z0 + jZL tan bl)."""
     t = math.tan(math.radians(electrical_deg))
     if math.isinf(t) or abs(math.cos(math.radians(electrical_deg))) < 1e-12:
@@ -286,19 +291,19 @@ def line_input_impedance(zl, z0, electrical_deg):
     return {"zin_real": zin.real, "zin_imag": zin.imag, "zin_mag": abs(zin)}
 
 
-def electrical_length(length_m, f_hz, vf=1.0):
+def electrical_length(length_m: float, f_hz: float, vf: float = 1.0) -> dict[str, Any]:
     deg = 360 * length_m * f_hz / (C0 * vf)
     return {"degrees": deg, "wavelengths": deg / 360,
             "delay_ns": length_m / (C0 * vf) * 1e9}
 
 
-def quarter_wave_transformer(z_in, z_load):
+def quarter_wave_transformer(z_in: float, z_load: float) -> dict[str, Any]:
     return {"z_transformer_ohm": math.sqrt(z_in * z_load)}
 
 
 # ---------- matching ----------
 
-def l_match(r_source, r_load, f_hz):
+def l_match(r_source: float, r_load: float, f_hz: float) -> dict[str, Any]:
     """Both L-network solutions between two real resistances."""
     if r_source == r_load:
         return {"note": "already matched"}
@@ -308,13 +313,15 @@ def l_match(r_source, r_load, f_hz):
     w = 2 * math.pi * f_hz
     shunt_side = "source" if r_source > r_load else "load"
     return {
-        "Q": q, "bandwidth_hz_approx": f_hz / q, "shunt_element_on": shunt_side + " side (higher R)",
+        "Q": q,
+        "bandwidth_hz_approx": f_hz / q,
+        "shunt_element_on": shunt_side + " side (higher R)",
         "lowpass": {"series_L_H": xs / w, "shunt_C_F": 1 / (w * xp)},
         "highpass": {"series_C_F": 1 / (w * xs), "shunt_L_H": xp / w},
     }
 
 
-def reactance(f_hz, l_h=None, c_f=None):
+def reactance(f_hz: float, l_h: float | None = None, c_f: float | None = None) -> dict[str, Any]:
     w = 2 * math.pi * f_hz
     out = {}
     if l_h is not None:
@@ -328,7 +335,8 @@ def reactance(f_hz, l_h=None, c_f=None):
 
 # ---------- filters ----------
 
-def prototype(n, kind="butterworth", ripple_db=0.5):
+def prototype(n: int, kind: str = "butterworth",
+              ripple_db: float = 0.5) -> tuple[list[float], float]:
     if n < 1 or n > 15:
         raise ValueError("order must be 1..15")
     if kind == "bessel":
@@ -350,11 +358,13 @@ def prototype(n, kind="butterworth", ripple_db=0.5):
     return g, g_load
 
 
-def lc_filter(n, f1_hz, kind="butterworth", response="lowpass", z0=50.0,
-              ripple_db=0.5, f2_hz=None):
+def lc_filter(n: int, f1_hz: float, kind: str = "butterworth", response: str = "lowpass",
+              z0: float = 50.0, ripple_db: float = 0.5,
+              f2_hz: float | None = None) -> dict[str, Any]:
     """Shunt-first ladder. Element 1 is shunt, 2 series, alternating."""
     g, g_load = prototype(n, kind, ripple_db)
-    elems = []
+    elems: list[dict[str, Any]] = []
+    e: dict[str, Any]
     if response in ("lowpass", "highpass"):
         w = 2 * math.pi * f1_hz
         for i, gk in enumerate(g):
@@ -386,7 +396,8 @@ def lc_filter(n, f1_hz, kind="butterworth", response="lowpass", z0=50.0,
     return out
 
 
-def butterworth_order(f_pass, f_stop, atten_db, pass_ripple_db=3.0):
+def butterworth_order(f_pass: float, f_stop: float, atten_db: float,
+                      pass_ripple_db: float = 3.0) -> dict[str, Any]:
     """Minimum order for lowpass (frequencies as ratio) to hit atten at f_stop."""
     ratio = f_stop / f_pass
     if ratio <= 1:
