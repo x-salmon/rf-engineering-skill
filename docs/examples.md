@@ -314,18 +314,21 @@ compliant: True
 $ rfcalc.py budget --f 900MHz --d 5km --ptx 30 --gtx 6 --grx 3 --ltx 2 --lrx 2 --bw 200kHz --nf 7 --snr 9 --reliability 99 --model tworay --ht 30m --hr 1.5m
 eirp_dBm: 34
 path_loss_model: tworay
-path_loss_db: 115.0608
+earth: curved
+path_loss_db: 115.4623
 misc_loss_db: 0
-received_dBm: -80.0608
+received_dBm: -80.4623
 noise_floor_dBm: -113.9649
-snr_db: 33.9041
+snr_db: 33.5026
 sensitivity_source: kTB + NF + SNR
 sensitivity_dBm: -104.9649
+link_margin_db: 24.5026
 required_fade_margin_db: 19.9782
-link_margin_db: 24.9041
-excess_margin_db: 4.9259
+fade_model: Rayleigh (no line-of-sight component)
+fading_outage_pct: 0.354
+excess_margin_db: 4.5244
 closes: True
-max_range_km: 6.6455
+max_range_km: 6.4088
 radio_horizon_km: 27.6243
 ```
 
@@ -333,17 +336,25 @@ radio_horizon_km: 27.6243
 
 ```console
 $ rfcalc.py pathloss 900MHz 3km 30m 1.5m
-path_loss_db: 106.4064
+path_loss_db: 106.5466
 fspl_db: 101.0751
 two_ray_far_db: 106.0206
 crossover_m: 1697.6345
-grazing_angle_deg: 0.6016
-gamma_mag: 0.9192
-gamma_phase_deg: -179.997
 ground: average
 pol: v
-two_ray_minus_fspl_db: 5.3314
-region: beyond crossover (40 dB/decade)
+earth: curved
+factor: 0.5326
+region: interference
+grazing_angle_deg: 0.5924
+gamma_mag: 0.9204
+gamma_phase_deg: -179.9971
+divergence: 0.9984
+path_difference_m: 0.0295
+reflection_point_m: 2855.0471
+h1_effective_m: 29.5202
+h2_effective_m: 1.4988
+two_ray_minus_fspl_db: 5.4716
+lobing: beyond crossover (40 dB/decade)
 ```
 
 ## Does a ridge 8 km out clear 60 % of F1 on a 20 km, 6 GHz hop?
@@ -361,6 +372,10 @@ raise_both_ends_by_m: 0
 fresnel_v: -1.493
 knife_edge_loss_db: 0
 k_factor: 1.3333
+k_min: 0.6667
+clearance_pct_f1_at_k_min: 69.0843
+knife_edge_loss_db_at_k_min: 0
+clear_at_k_min: True
 ```
 
 ## Fade margin for 99.9 % in Rayleigh fading
@@ -389,7 +404,67 @@ ranges:
   rcs_m2=0.1, rcs_dBsm=-10, free_space_range_km=2.3018, detection_range_km=2.3018, horizon_limited=False
 radar_horizon_km: 50.4349
 warnings:
-  free-space estimate: ground clutter, multipath and terrain masking usually shorten it for low-flying targets
+  clutter, terrain masking and target aspect usually shorten these ranges for low-flying targets
+```
+
+## Fade margin for 99.9 % on a line-of-sight link with K = 10 dB
+
+```console
+$ rfcalc.py fademargin --reliability 99.9 --kfactor 10
+reliability_pct: 99.9
+fade_margin_db: 9.5202
+outage_pct: 0.1
+model: Rician, K = 10 dB
+```
+
+## 18 GHz hop with a tree line, Rician multipath and rain: does it meet 99.99 %?
+
+```console
+$ rfcalc.py budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model tworay --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818
+eirp_dBm: 57
+path_loss_model: tworay
+earth: curved
+path_loss_db: 133.9672
+obstacle_clearance_pct_f1: 125.8756
+obstacle_meets_60pct: True
+diffraction_loss_db: 0
+obstacle_clearance_pct_f1_at_k_min: 96.3176
+diffraction_loss_db_at_k_min: 0
+misc_loss_db: 0
+received_dBm: -39.9672
+sensitivity_dBm: -75
+link_margin_db: 35.0328
+required_fade_margin_db: 13.5907
+fade_model: Rician, K = 10 dB
+fading_outage_pct: 15.92u
+rain_fade_db: 27.4553
+rain_p_pct: 0.01
+rain_outage_pct: 0.0049
+excess_margin_db: 7.5775
+closes: True
+radio_horizon_km: 48.6448
+```
+
+## Fluctuating drone target with ground multipath
+
+```console
+$ rfcalc.py detect-radar --pt 10 --g 30 --f 10GHz --rcs 0.01 0.1 --bw 1MHz --nf 5 --losses 6 --pulses 64 --target swerling1 --noncoh 4 --hradar 5m --htarget 100m --multipath
+required_snr_db: 16.5565
+detection_model: Shnidman (Swerling 1)
+pd: 0.9
+pfa: 1u
+coherent_pulses: 64
+noncoherent_pulses: 4
+ranges:
+  rcs_m2=0.01, rcs_dBsm=-20, free_space_range_km=1.0617, multipath_range_km=0.7563, multipath_last_lobe_km=1.6314, detection_range_km=0.7563, horizon_limited=False
+  rcs_m2=0.1, rcs_dBsm=-10, free_space_range_km=1.8881, multipath_range_km=1.0731, multipath_last_lobe_km=3.1874, detection_range_km=1.0731, horizon_limited=False
+radar_horizon_km: 50.4349
+multipath: curved earth, average ground, v-pol
+first_lobe_peak_deg: 0.0859
+first_null_above_horizon_deg: 0.1718
+warnings:
+  multipath assumes equal antenna gain on the direct and reflected rays and a smooth surface; rough ground and narrow beams weaken the lobing
+  clutter, terrain masking and target aspect usually shorten these ranges for low-flying targets
 ```
 
 ## Passive detection range of a 2.4 GHz drone video link
@@ -401,9 +476,9 @@ sensitivity_dBm: -87.9752
 kTB_dBm: -103.9752
 allowed_path_loss_db: 117.9752
 free_space_range_km: 7.7443
-two_ray_range_km: 2.6927
+two_ray_range_km: 2.683
 radio_horizon_km: 54.2526
-detection_range_km: 2.6927
-last_lobe_km: 12.4034
+detection_range_km: 2.683
+last_lobe_km: 11.7039
 note: emitter EIRP and duty cycle vary by model and mode; a hopping or bursty signal needs the sensor bandwidth and dwell to match it
 ```

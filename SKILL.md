@@ -1,6 +1,6 @@
 ---
 name: rf-engineering
-description: RF and radio engineering calculator with references. Use for any RF math or radio-system question - dBm/W/uV conversions, link budgets (EIRP, sensitivity, Rayleigh fade margin, max range), path loss (free-space, Hata, two-ray over real ground), Fresnel clearance at an obstacle, radar and passive-RF detection range for small aircraft/drones (Albersheim, Swerling), terrain path profiles with knife-edge/Deygout diffraction, ITU-R rain fade (P.530/P.838) and gas absorption (P.676), Fresnel zones and radio horizon, BER/Eb/N0/Shannon capacity, satellite look angles/G/T/C/N0/orbit Doppler, radar range equation, polarization loss, phase noise to jitter, reciprocal mixing, mixer spur/image planning, Bessel/elliptic filters, Pi/T/stub matching, E-series parts, antenna arrays/isolation/helix/patch, plots (Smith, path profile), noise floor and sensitivity, Friis noise/IP3 cascades, IMD products, VSWR/return loss/mismatch, coax cable loss, microstrip/coax impedance, L-matching, LC filter design, antenna gain/aperture, field strength, Doppler, FCC RF exposure (MPE), aviation VHF 8.33/25 kHz channel names, Touchstone .s1p/.s2p sweep analysis, spectrum-analyzer/sig-gen control over VISA, and install/test checklists (grounding, connector torque, sweep acceptance, FAT/SAT).
+description: RF and radio engineering calculator with references. Use for any RF math or radio-system question - dBm/W/uV conversions, link budgets (EIRP, sensitivity, Rayleigh/Rician fade margin, obstacle diffraction, rain outage, max range), path loss (free-space, Hata, two-ray over real curved ground), Fresnel clearance at an obstacle (k = 4/3 and 2/3), radar and passive-RF detection range for small aircraft/drones (Albersheim, Shnidman Swerling 0-4, ground multipath lobing), terrain path profiles with knife-edge/Deygout diffraction, ITU-R rain fade (P.530/P.838) and gas absorption (P.676), Fresnel zones and radio horizon, BER/Eb/N0/Shannon capacity, satellite look angles/G/T/C/N0/orbit Doppler, radar range equation, polarization loss, phase noise to jitter, reciprocal mixing, mixer spur/image planning, Bessel/elliptic filters, Pi/T/stub matching, E-series parts, antenna arrays/isolation/helix/patch, plots (Smith, path profile), noise floor and sensitivity, Friis noise/IP3 cascades, IMD products, VSWR/return loss/mismatch, coax cable loss, microstrip/coax impedance, L-matching, LC filter design, antenna gain/aperture, field strength, Doppler, FCC RF exposure (MPE), aviation VHF 8.33/25 kHz channel names, Touchstone .s1p/.s2p sweep analysis, spectrum-analyzer/sig-gen control over VISA, and install/test checklists (grounding, connector torque, sweep acceptance, FAT/SAT).
 ---
 
 # RF engineering
@@ -83,22 +83,26 @@ command for structured output. `rfcalc.py <cmd> -h` lists every option.
 | Antenna isolation | `isolation 150MHz 4m --mode vertical` |
 | Helix / patch | `helix 1.2GHz 10` / `patch 2.45GHz --er 4.4 --h 1.6mm` |
 
-### Link budget and detection (rflink)
+### Link budget and detection (rflink, rfdetect)
 | Task | Command |
 |---|---|
 | EIRP / ERP | `eirp 37 --gtx 3 --ltx 1.5` |
 | Sensitivity | `sens 25kHz --nf 8 --snr 10` |
-| Rayleigh fade margin | `fademargin --reliability 99.9` / `fademargin --margin 15` |
-| Free space vs two-ray over ground | `pathloss 900MHz 3km 30m 1.5m --ground average --pol v` (sea fresh-water wet average dry pec) |
-| Obstacle Fresnel clearance | `clearance 6GHz 20km 8km --htx 140m --hrx 120m --hobs 110m` (heights on one datum, e.g. ASL) |
+| Fade margin | `fademargin --reliability 99.9` (Rayleigh) / `fademargin --reliability 99.9 --kfactor 10` (Rician) / `--margin 15` |
+| Free space vs two-ray over ground | `pathloss 900MHz 3km 30m 1.5m --ground average --pol v --earth curved` (sea fresh-water wet average dry pec; `--earth flat`) |
+| Obstacle Fresnel clearance | `clearance 6GHz 20km 8km --htx 140m --hrx 120m --hobs 110m` (heights on one datum, e.g. ASL; also checks `--kmin`, default 2/3) |
 | Link budget + max range | `budget --f 900MHz --d 5km --ptx 30 --gtx 6 --grx 3 --bw 200kHz --nf 7 --snr 9 --reliability 99 --model tworay --ht 30m --hr 1.5m` |
 | Radar detection range vs RCS | `detect-radar --pt 10 --g 30 --f 10GHz --rcs 0.01 0.1 --bw 1MHz --nf 5 --losses 6 --pulses 64 --hradar 5m --htarget 100m` |
+| ...fluctuating target + multipath | add `--target swerling1 --noncoh 4 --multipath` |
+| Microwave hop with rain + tree line | `budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 --model tworay --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 --rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818` |
 | Passive RF detection range | `detect-rf --eirp 20 --f 2.44GHz --bw 10MHz --nf 6 --g 10 --hsensor 10m --htarget 100m` |
 
-`budget` takes `--sens` directly, or computes it from `--bw --nf --snr`. Required margin comes from `--fade`
-or `--reliability` (Rayleigh). Two-ray range is scanned: `max_range_km` is continuous coverage up to the first null, and `last_lobe_km` is the farthest lobe that closes again (intermittent, so never quote it as coverage).
-`detect-radar` uses Albersheim (`--target steady`, `--noncoh N`) or exact Swerling 1 (`--target swerling1`)
-for the required SNR, and `--pulses` for coherent gain.
+`budget` takes `--sens` directly, or computes it from `--bw --nf --snr`. Required margin is the larger of
+the fading margin (`--fade`, or `--reliability` with Rayleigh, or Rician with `--kfactor`) and the rain fade
+(`--rain-*`, P.530). `--obstacle D1 HEIGHT` adds knife-edge loss. Two-ray uses curved earth unless `--earth flat`. Two-ray range is scanned: `max_range_km` is continuous coverage up to the first null, and `last_lobe_km` is the farthest lobe that closes again (intermittent, so never quote it as coverage).
+`detect-radar` gets the required SNR from Albersheim (`--target steady`) or Shnidman (`--target swerling0..4`,
+`--noncoh N`), exact for Swerling 1 at one pulse. `--pulses` adds coherent gain. `--multipath` adds two-way
+ground lobing: quote `multipath_range_km` (continuous), not the lobe peaks.
 
 ## Plots: `scripts/rfplot.py` (matplotlib)
 `smith f.s1p`, `sweep f.s2p`, `filter 5 --kind chebyshev`, `profile p.csv --f 6GHz --htx 30 --hrx 30`,
@@ -114,7 +118,7 @@ the RL threshold, IL / -3 dB passband / group delay for .s2p, and values at chos
 
 ## References (load on demand)
 - `references/formulas.md`: every equation used, for showing working
-- `references/link-budget.md`: rflink formulas, textbook check values and sources (ITU-R, Rappaport, Skolnik, Richards)
+- `references/link-budget.md`: rflink/rfdetect formulas, check values and sources (ITU-R, Rappaport, Blake, Skolnik, Richards, Shnidman)
 - `references/bands.md`: aviation, maritime, LMR, ISM, amateur allocations; 8.33 kHz naming
 - `references/standards-checklists.md`: R56 / FAA-STD-019 / MIL-STD-188-124, torque, sweep acceptance, FAT/SAT
 - `references/instruments.md`: SCPI tables, VISA strings, scikit-rf/scipy/GNU Radio starters
@@ -130,8 +134,9 @@ the RL threshold, IL / -3 dB passband / group delay for .s2p, and values at chos
 4. MPE output is a screening estimate, not a compliance study.
 5. Optional extras (scipy, itur, matplotlib, pyvisa) are listed in `requirements-optional.txt`. If one is
    missing, say so and give the install command.
-6. `docs/examples.md` has 28 worked problems with real output; use them as answer templates.
-7. Detection ranges are clutter-free upper bounds. Give a band across several RCS or EIRP values, and say
+6. `docs/examples.md` has 31 worked problems with real output; use them as answer templates.
+7. Detection ranges are clutter-free upper bounds. Give a band across several RCS or EIRP values, treat drones as
+   fluctuating targets (`swerling1`/`swerling3`), and say
    that clutter, multipath, terrain masking and target aspect usually cut them. Use only generic, public
    engineering: no specific operator's or vendor's system parameters.
 8. Use scikit-rf/scipy only for work the scripts don't cover, and check the current API through context7 first.

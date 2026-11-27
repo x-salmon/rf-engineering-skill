@@ -22,5 +22,5 @@ rfinstrument = "instrument:main"
 
 [tool.setuptools]
 package-dir = { "" = "scripts" }
-py-modules = ["rfargs", "rfcalc", "rfcomms", "rfcore", "rfdesign", "rflink", "rfpath", "rfplot",
+py-modules = ["rfargs", "rfcalc", "rfcomms", "rfcore", "rfdesign", "rfdetect", "rflink", "rfpath", "rfplot",
               "rfprop", "touchstone", "instrument"]

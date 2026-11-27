@@ -1,6 +1,7 @@
 """Link-budget module checks against textbook values (sources in references/link-budget.md)."""
 import math
 import os
+import random
 import sys
 import unittest
 
@@ -8,7 +9,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 import rfcalc  # noqa: E402
 import rfcomms as cm  # noqa: E402
+import rfdetect as dt  # noqa: E402
 import rflink as lk  # noqa: E402
+import rfpath as pa  # noqa: E402
 import rfprop as p  # noqa: E402
 from rfcore import C0, K_BOLTZMANN, T0  # noqa: E402
 
@@ -30,11 +33,11 @@ class TwoRay(unittest.TestCase):
         self.assertAlmostEqual(r["two_ray_far_db"], 110.46, places=2)
 
     def test_exact_pec_converges_to_40db_per_decade_far_out(self):
-        r = lk.two_ray_ground(200e3, 900e6, 30, 2, "pec")
+        r = lk.two_ray_ground(200e3, 900e6, 30, 2, "pec", earth="flat")
         self.assertAlmostEqual(r["path_loss_db"], r["two_ray_far_db"], delta=0.05)
 
     def test_pec_matches_existing_two_ray(self):
-        new = lk.two_ray_ground(50e3, 900e6, 30, 2, "pec")["path_loss_db"]
+        new = lk.two_ray_ground(50e3, 900e6, 30, 2, "pec", earth="flat")["path_loss_db"]
         old = p.two_ray(50e3, 900e6, 30, 2)["two_ray_exact_db"]
         self.assertAlmostEqual(new, old, places=3)
 
@@ -134,7 +137,7 @@ class Budget(unittest.TestCase):
         self.assertGreater(lk.path_loss("tworay", just_past, 2.44e9, 10, 100), 117.98)
 
     def test_scan_limit_is_flagged(self):
-        self.assertIn("warning", lk.max_range(400, 1e9, "tworay", 30, 30))
+        self.assertIn("warning", lk.max_range(400, 1e9, "tworay", 30, 30, earth="flat"))
 
     def test_fade_margin_rejects_both_inputs(self):
         with self.assertRaises(ValueError):
@@ -152,19 +155,19 @@ class Budget(unittest.TestCase):
 class Detection(unittest.TestCase):
     def test_albersheim_pd09_pfa1e6_single_pulse_about_13_1db(self):
         # Richards, Fundamentals of Radar Signal Processing: Albersheim ~13.1 dB, exact 13.2
-        self.assertAlmostEqual(lk.albersheim_snr(0.9, 1e-6), 13.1, delta=0.1)
-        self.assertAlmostEqual(lk.albersheim_snr(0.5, 1e-6), 11.2, delta=0.1)
+        self.assertAlmostEqual(dt.albersheim_snr(0.9, 1e-6), 13.1, delta=0.1)
+        self.assertAlmostEqual(dt.albersheim_snr(0.5, 1e-6), 11.2, delta=0.1)
 
     def test_albersheim_integration_lowers_per_pulse_snr(self):
-        self.assertLess(lk.albersheim_snr(0.9, 1e-6, 10), lk.albersheim_snr(0.9, 1e-6, 1) - 7)
+        self.assertLess(dt.albersheim_snr(0.9, 1e-6, 10), dt.albersheim_snr(0.9, 1e-6, 1) - 7)
 
     def test_swerling1_single_pulse_exact_about_21_1db(self):
-        self.assertAlmostEqual(lk.swerling1_snr(0.9, 1e-6), 21.14, places=2)
+        self.assertAlmostEqual(dt.swerling1_snr(0.9, 1e-6), 21.14, places=2)
 
     def test_radar_range_from_the_equation_by_hand(self):
         pt, g, f, rcs, bw, nf = 1e3, 30, 10e9, 0.01, 1e6, 5
-        r = lk.detect_radar(pt, g, f, [rcs], bw, nf)
-        snr = 10 ** (lk.albersheim_snr(0.9, 1e-6) / 10)
+        r = dt.detect_radar(pt, g, f, [rcs], bw, nf)
+        snr = 10 ** (dt.albersheim_snr(0.9, 1e-6) / 10)
         lam = C0 / f
         r4 = (pt * 1e6 * lam ** 2 * rcs) / ((4 * math.pi) ** 3 * K_BOLTZMANN * T0 * bw
                                              * 10 ** (nf / 10) * snr)
@@ -172,35 +175,193 @@ class Detection(unittest.TestCase):
                                places=9)
 
     def test_range_scales_as_fourth_root_of_rcs(self):
-        r = lk.detect_radar(1e3, 30, 10e9, [0.01, 0.16], 1e6, 5)["ranges"]
+        r = dt.detect_radar(1e3, 30, 10e9, [0.01, 0.16], 1e6, 5)["ranges"]
         self.assertAlmostEqual(r[1]["free_space_range_km"] / r[0]["free_space_range_km"], 2,
                                places=9)
 
     def test_horizon_caps_low_target(self):
-        r = lk.detect_radar(1e6, 40, 3e9, [1], 1e6, 3, h_radar_m=5, h_target_m=20)
+        r = dt.detect_radar(1e6, 40, 3e9, [1], 1e6, 3, h_radar_m=5, h_target_m=20)
         self.assertTrue(r["ranges"][0]["horizon_limited"])
         self.assertAlmostEqual(r["ranges"][0]["detection_range_km"], r["radar_horizon_km"])
 
     def test_snr_at_reported_range_equals_requirement(self):
-        r = lk.detect_radar(1e3, 30, 10e9, [0.1], 1e6, 5, losses_db=4, n_coh=16)
+        r = dt.detect_radar(1e3, 30, 10e9, [0.1], 1e6, 5, losses_db=4, n_coh=16)
         rng = r["ranges"][0]["free_space_range_km"] * 1e3
         s = cm.radar(1e3, 30, 10e9, 0.1, 1e6, 5, losses_db=4, n_pulses=16, range_m=rng)
         self.assertAlmostEqual(s["snr_at_range_db"], r["required_snr_db"], places=6)
 
     def test_passive_rf_free_space_range_closes_at_sensitivity(self):
-        r = lk.detect_rf(20, 2.44e9, 10e6, 6, 10, g_sensor=10)
+        r = dt.detect_rf(20, 2.44e9, 10e6, 6, 10, g_sensor=10)
         pl = lk.path_loss("fspl", r["free_space_range_km"] * 1e3, 2.44e9)
         self.assertAlmostEqual(20 + 10 - pl, r["sensitivity_dBm"], places=6)
 
     def test_bad_rcs_and_pulse_counts_rejected(self):
         with self.assertRaises(ValueError):
-            lk.detect_radar(1e3, 30, 10e9, [0], 1e6, 5)
+            dt.detect_radar(1e3, 30, 10e9, [0], 1e6, 5)
         with self.assertRaises(ValueError):
-            lk.detect_radar(1e3, 30, 10e9, [1], 1e6, 5, n_coh=0)
+            dt.detect_radar(1e3, 30, 10e9, [1], 1e6, 5, n_coh=0)
 
     def test_bad_probabilities_rejected(self):
         with self.assertRaises(ValueError):
-            lk.required_snr(1e-6, 0.9)
+            dt.required_snr(1e-6, 0.9)
+
+
+class Rician(unittest.TestCase):
+    def test_k_zero_linear_is_exactly_rayleigh(self):
+        for m in (3.0, 10.0, 20.0, 30.0):
+            self.assertAlmostEqual(lk.rician_outage(0.0, m), 1 - lk.rayleigh_reliability(m),
+                                   places=12)
+
+    def test_marcum_q_published_values(self):
+        self.assertAlmostEqual(lk.marcum_q1(1, 1), 0.7329, places=4)
+        self.assertAlmostEqual(lk.marcum_q1(0, 2), math.exp(-2), places=12)
+
+    def test_outage_matches_monte_carlo_k10(self):
+        rng = random.Random(7)
+        k, margin, n = 10.0, 5.0, 200_000
+        los, s = math.sqrt(k / (k + 1)), math.sqrt(1 / (2 * (k + 1)))
+        thr = 10 ** (-margin / 10)
+        hits = sum((los + rng.gauss(0, s)) ** 2 + rng.gauss(0, s) ** 2 < thr for _ in range(n))
+        p_out = lk.rician_outage(k, margin)
+        self.assertAlmostEqual(hits / n, p_out, delta=4 * math.sqrt(p_out / n))
+
+    def test_stronger_los_needs_less_margin(self):
+        m = [lk.rician_fade_margin(0.99, kdb) for kdb in (0, 6, 10, 20)]
+        self.assertEqual(m, sorted(m, reverse=True))
+        self.assertLess(m[-1], 2.5)
+
+    def test_margin_and_reliability_round_trip(self):
+        fm = lk.fade_margin(0.999, k_db=6)["fade_margin_db"]
+        self.assertAlmostEqual(lk.fade_margin(None, fm, 6)["reliability_pct"], 99.9, places=4)
+
+
+class CurvedEarth(unittest.TestCase):
+    def test_reflection_point_has_equal_grazing_angles(self):
+        ae = 4 / 3 * p.EARTH_R_KM * 1e3
+        d1, d2 = lk.reflection_point(20e3, 60, 10)
+        self.assertAlmostEqual((60 - d1 ** 2 / (2 * ae)) / d1, (10 - d2 ** 2 / (2 * ae)) / d2,
+                               places=9)
+
+    def test_equal_heights_reflect_at_midpoint(self):
+        d1, _ = lk.reflection_point(10e3, 30, 30)
+        self.assertAlmostEqual(d1, 5e3, places=6)
+
+    def test_huge_radius_reduces_to_flat_earth(self):
+        curved = lk.two_ray_ground(5e3, 900e6, 30, 1.5, "average", earth="curved", k=1e9)
+        flat = lk.two_ray_ground(5e3, 900e6, 30, 1.5, "average", earth="flat")
+        self.assertAlmostEqual(curved["path_loss_db"], flat["path_loss_db"], delta=0.01)
+        self.assertAlmostEqual(curved["divergence"], 1.0, places=4)
+
+    def test_curvature_lowers_effective_heights_and_diverges(self):
+        r = lk.two_ray_ground(5e3, 900e6, 30, 1.5)
+        self.assertLess(r["h1_effective_m"], 30)
+        self.assertLess(r["divergence"], 1.0)
+
+    def test_beyond_horizon_is_infinite_loss(self):
+        r = lk.two_ray_ground(40e3, 900e6, 30, 1.5)
+        self.assertTrue(math.isinf(r["path_loss_db"]))
+        self.assertIn("warning", r)
+
+
+class BudgetExtras(unittest.TestCase):
+    def test_grazing_obstacle_adds_6db(self):
+        base = lk.budget(1e9, 10e3, 30, sens_dbm=-100, ht_m=50, hr_m=50, k=1e12)
+        r = lk.budget(1e9, 10e3, 30, sens_dbm=-100, ht_m=50, hr_m=50, k=1e12,
+                      obstacle=(5e3, 50))
+        self.assertAlmostEqual(r["diffraction_loss_db"], 6.03, places=2)
+        self.assertAlmostEqual(base["received_dBm"] - r["received_dBm"], 6.03, places=2)
+
+    def test_k_min_check_reports_less_clearance(self):
+        r = lk.clearance(6e9, 30e3, 15e3, 60, 60, 20)
+        self.assertLess(r["clearance_pct_f1_at_k_min"], r["clearance_pct_f1"])
+
+    def test_rain_fade_and_outage_are_consistent(self):
+        rain = {"p": 0.01, "r001": 42, "k": 0.1284, "alpha": 0.9630}
+        r = lk.budget(23e9, 15e3, 20, 40, 40, sens_dbm=-80, rain=rain)
+        a = pa.rain_link(23, 15, 0.01, r001=42, k=0.1284, alpha=0.9630)["A_p_db"]
+        self.assertAlmostEqual(r["rain_fade_db"], a, places=9)
+        at_a = lk.rain_outage_pct(a, 23e9, 15e3, r001=42, k=0.1284, alpha=0.9630)
+        self.assertAlmostEqual(at_a, 0.01, places=6)
+
+    def test_rician_budget_needs_less_than_rayleigh(self):
+        ray = lk.budget(2.4e9, 2e3, 20, sens_dbm=-90, reliability=0.99)
+        ric = lk.budget(2.4e9, 2e3, 20, sens_dbm=-90, reliability=0.99, k_rician_db=10)
+        self.assertGreater(ric["excess_margin_db"], ray["excess_margin_db"])
+
+
+class Shnidman(unittest.TestCase):
+    @staticmethod
+    def exact_swerling0_snr(n, pd=0.9, pfa=1e-6):
+        """Square-law detector, N noncoherent pulses: generalized Marcum Q by Poisson series."""
+        def q_upper(m, x):  # regularized upper incomplete gamma, integer m
+            term, s = 1.0, 0.0
+            for i in range(m):
+                term = term * x / i if i else 1.0
+                s += term
+            return math.exp(-x) * s
+
+        def bisect(fn, lo, hi):
+            for _ in range(80):
+                mid = (lo + hi) / 2
+                lo, hi = (mid, hi) if fn(mid) else (lo, mid)
+            return hi
+
+        thr = bisect(lambda x: q_upper(n, x) > pfa, 0.0, 500.0)
+
+        def pd_at(snr_db):
+            lam = n * 10 ** (snr_db / 10)
+            return sum(math.exp(-lam + j * math.log(lam) - math.lgamma(j + 1))
+                       * q_upper(n + j, thr) for j in range(int(lam + 40 * math.sqrt(lam) + 60)))
+
+        return bisect(lambda s: pd_at(s) < pd, -20.0, 30.0)
+
+    def test_steady_target_against_exact_square_law(self):
+        # exact: 13.18 dB (N=1), 5.27 dB (N=10). Shnidman tracks it closely; Albersheim was fitted
+        # to a linear detector and reads up to ~0.3 dB low at larger N.
+        for n in (1, 10):
+            exact = self.exact_swerling0_snr(n)
+            self.assertAlmostEqual(dt.shnidman_snr(0.9, 1e-6, n, 0), exact, delta=0.1)
+            self.assertAlmostEqual(dt.albersheim_snr(0.9, 1e-6, n), exact, delta=0.35)
+
+    def test_swerling1_single_pulse_within_quarter_db_of_exact(self):
+        self.assertAlmostEqual(dt.shnidman_snr(0.9, 1e-6, 1, 1), dt.swerling1_snr(0.9, 1e-6),
+                               delta=0.25)
+
+    def test_cases_that_coincide_at_one_pulse(self):
+        self.assertAlmostEqual(dt.shnidman_snr(0.9, 1e-6, 1, 1),
+                               dt.shnidman_snr(0.9, 1e-6, 1, 2))
+        self.assertAlmostEqual(dt.shnidman_snr(0.9, 1e-6, 1, 3),
+                               dt.shnidman_snr(0.9, 1e-6, 1, 4))
+
+    def test_fluctuation_loss_ordering_at_high_pd(self):
+        s = [dt.shnidman_snr(0.9, 1e-6, 10, c) for c in range(5)]
+        self.assertLess(s[0], s[3])
+        self.assertLess(s[3], s[1])
+        self.assertLess(s[2], s[1])
+
+    def test_required_snr_routes_swerling1_multi_pulse_to_shnidman(self):
+        _, basis, _ = dt.required_snr(0.9, 1e-6, 4, "swerling1")
+        self.assertIn("Shnidman", basis)
+
+
+class RadarMultipath(unittest.TestCase):
+    def test_lobe_peak_doubles_free_space_range(self):
+        f, hr = 3e9, 10.0
+        r0 = dt.detect_radar(1e3, 30, f, [1], 1e6, 3)["ranges"][0]["free_space_range_km"] * 1e3
+        ht = (C0 / f) * r0 / (2 * hr)  # puts the first lobe peak (F = 2) at R = 2 R0
+        r = dt.detect_radar(1e3, 30, f, [1], 1e6, 3, h_radar_m=hr, h_target_m=ht, k=1e12,
+                            multipath=True, ground="pec", earth="flat")["ranges"][0]
+        self.assertAlmostEqual(r["multipath_last_lobe_km"] * 1e3 / r0, 2.0, delta=0.01)
+        self.assertLess(r["multipath_range_km"], r["free_space_range_km"])
+
+    def test_lobe_angles(self):
+        a = dt.lobe_angles(3e9, 10)
+        self.assertAlmostEqual(math.radians(a["first_lobe_peak_deg"]), (C0 / 3e9) / 40,
+                               places=6)
+
+    def test_multipath_without_heights_rejected(self):
+        with self.assertRaises(ValueError):
+            dt.detect_radar(1e3, 30, 3e9, [1], 1e6, 3, multipath=True)
 
 
 class Cli(unittest.TestCase):
@@ -216,6 +377,16 @@ class Cli(unittest.TestCase):
                  "--ht", "30m", "--hr", "1.5m"],
                 ["detect-radar", "--pt", "10", "--g", "30", "--f", "10GHz", "--rcs", "0.01",
                  "0.1", "--bw", "1MHz", "--nf", "5", "--hradar", "5m", "--htarget", "100m"],
+                ["fademargin", "--reliability", "99", "--kfactor", "6"],
+                ["pathloss", "900MHz", "5km", "30m", "1.5m", "--earth", "flat"],
+                ["budget", "--f", "18GHz", "--d", "12km", "--ptx", "20", "--gtx", "38", "--grx",
+                 "38", "--sens", "-75", "--model", "tworay", "--ht", "40m", "--hr", "30m",
+                 "--obstacle", "5km", "20m", "--reliability", "99.99", "--kfactor", "10",
+                 "--rain-p", "0.01", "--rain-r001", "42", "--rain-k", "0.07078",
+                 "--rain-alpha", "1.0818"],
+                ["detect-radar", "--pt", "10", "--g", "30", "--f", "10GHz", "--rcs", "0.01",
+                 "--bw", "1MHz", "--nf", "5", "--hradar", "5m", "--htarget", "100m",
+                 "--multipath", "--target", "swerling1", "--noncoh", "4"],
                 ["detect-rf", "--eirp", "20", "--f", "2.44GHz", "--bw", "10MHz", "--nf", "6",
                  "--hsensor", "10m", "--htarget", "100m"]]
         for argv in cmds:

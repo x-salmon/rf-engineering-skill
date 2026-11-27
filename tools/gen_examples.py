@@ -51,6 +51,15 @@ EXAMPLES = [
     ("X-band radar detection range for a small drone (RCS band)",
      ("detect-radar --pt 10 --g 30 --f 10GHz --rcs 0.01 0.03 0.1 --bw 1MHz --nf 5 --losses 6 "
       "--pulses 64 --hradar 5m --htarget 100m")),
+    ("Fade margin for 99.9 % on a line-of-sight link with K = 10 dB",
+     "fademargin --reliability 99.9 --kfactor 10"),
+    ("18 GHz hop with a tree line, Rician multipath and rain: does it meet 99.99 %?",
+     ("budget --f 18GHz --d 12km --ptx 20 --gtx 38 --grx 38 --ltx 1 --lrx 1 --sens -75 "
+      "--model tworay --ht 40m --hr 30m --obstacle 5km 25m --reliability 99.99 --kfactor 10 "
+      "--rain-p 0.01 --rain-r001 42 --rain-k 0.07078 --rain-alpha 1.0818")),
+    ("Fluctuating drone target with ground multipath",
+     ("detect-radar --pt 10 --g 30 --f 10GHz --rcs 0.01 0.1 --bw 1MHz --nf 5 --losses 6 "
+      "--pulses 64 --target swerling1 --noncoh 4 --hradar 5m --htarget 100m --multipath")),
     ("Passive detection range of a 2.4 GHz drone video link",
      "detect-rf --eirp 20 --f 2.44GHz --bw 10MHz --nf 6 --g 10 --hsensor 10m --htarget 100m"),
 ]
