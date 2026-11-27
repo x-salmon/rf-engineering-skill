@@ -9,6 +9,7 @@ from typing import Any
 
 from rfargs import dist, freq, qty
 from rfcomms import radar
+from rfcore import C0
 from rflink import ground_args, max_range, reflection, scan_range, sensitivity
 from rfprop import radio_horizon
 
@@ -74,7 +75,7 @@ def required_snr(pd: float, pfa: float, n: int = 1,
 
 def lobe_angles(f_hz: float, h_radar_m: float) -> Result:
     """Flat-earth lobing (gamma = -1): peaks at sin e = (2n-1) lam / 4h, nulls at n lam / 2h."""
-    lam = 299_792_458.0 / f_hz
+    lam = C0 / f_hz
     return {"first_lobe_peak_deg": math.degrees(math.asin(min(1.0, lam / (4 * h_radar_m)))),
             "first_null_above_horizon_deg": math.degrees(
                 math.asin(min(1.0, lam / (2 * h_radar_m))))}
