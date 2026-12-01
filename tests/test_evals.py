@@ -35,6 +35,23 @@ def lookup(obj, path):
     return obj
 
 
+class SkillFrontmatter(unittest.TestCase):
+    """A broken description silently stops the skill triggering, so guard the YAML header."""
+
+    def test_description_is_valid_plain_yaml_under_1024_chars(self):
+        with open(os.path.join(ROOT, "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertTrue(text.startswith("---\n"))
+        header = dict(line.split(": ", 1) for line in text.split("---")[1].strip().splitlines())
+        self.assertEqual(header["name"], "rf-engineering")
+        desc = header["description"]
+        # In an unquoted YAML scalar, ": " or " #" would end or break the value
+        self.assertNotIn(": ", desc)
+        self.assertNotIn(" #", desc)
+        self.assertFalse(desc.startswith(("'", '"', "[", "{", "&", "*", "!", "|", ">")))
+        self.assertLessEqual(len(desc), 1024)
+
+
 class Evals(unittest.TestCase):
     def test_eval_file_matches_skill_name_and_has_unique_ids(self):
         with open(EVALS_PATH, encoding="utf-8") as fh:
