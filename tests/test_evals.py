@@ -17,8 +17,13 @@ EVALS_PATH = os.path.join(ROOT, "evals", "evals.json")
 
 def run_json(cmd):
     buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        code = rfcalc.main(["--json", *shlex.split(cmd)])
+    cwd = os.getcwd()
+    os.chdir(ROOT)  # eval commands use repo-relative paths such as evals/files/
+    try:
+        with contextlib.redirect_stdout(buf):
+            code = rfcalc.main(["--json", *shlex.split(cmd)])
+    finally:
+        os.chdir(cwd)
     if code != 0:
         raise AssertionError(f"command failed ({code}): {cmd}")
     return json.loads(buf.getvalue())
